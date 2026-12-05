@@ -194,7 +194,7 @@ function deriveAuditDetail(op, args, result) {
       return '(' + from.x + ',' + from.y + ')->(' + to.x + ',' + to.y + ')';
     }
     // Vault ops (M12 F1 Leg 3; result-enriched M12 F4 Leg 5). The `accessKey` (a
-    // per-jar vault access secret OR the X25519 admin private key) must NEVER be
+    // per-jar vault access secret OR the admin key: a `GFADMIN-…` key, or an older X25519 key) must NEVER be
     // logged — it is read from NEITHER args nor the result. vaultFill/vaultTotp
     // record the ITEM ID only (safe, not a secret). The resolved fill origin and
     // the unlock count come from the RESULT (DD6) — both non-secret — via
@@ -435,10 +435,10 @@ async function freePortInRange(lo = 49152, hi = 65535) {
  * @param {{
  *   unlockVaultWithAccessKey: (vaultId: string, secret: string) => Buffer,
  *   openVaultWithAccessKey: (vaultId: string, secret: string) => { key: Buffer, keyId: string },
- *   openAllWithAdminKey: (privB64: string) => Map<string, Buffer>,
+ *   openAllWithAdminKeyGrant: (adminKey: string) => { keys: Map<string, Buffer>, identity: string },
  *   readVaultItems: (vaultId: string, key: Buffer) => any[],
  *   accessEnvelopeExists: (vaultId: string, keyId: string) => boolean,
- *   adminPublicKey: () => string | null,
+ *   adminLockIdentities: () => string[],
  * }} [opts.vaultStore]  the STATELESS vault-store methods (M12 F1 Leg 3) the
  *   per-session vault context dispatches to — never the human-lock singleton.
  *   Absent (engine-only tests) → vault ops degrade to "nothing unlocks".

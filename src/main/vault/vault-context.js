@@ -24,7 +24,7 @@
 //     sessions hold INDEPENDENT Buffers — one teardown never zeroizes the other.
 //   - ONE-WAY coupling (Sortie 07): automation -> store stays decoupled — this path
 //     uses only the store's STATELESS methods (`unlockVaultWithAccessKey`,
-//     `openAllWithAdminKey`, `readVaultItems`), never installs an MRK, never mutates
+//     `openAllWithAdminKeyGrant`, `readVaultItems`), never installs an MRK, never mutates
 //     the store's human `mrk`/`vaultKeys`, and never resets the operator's idle timer.
 //     Store lock -> automation now zeroizes: the operator's lock reaches this ctx via
 //     main's store `onLock` teardown (`mcpServer.zeroizeAllVaultSessions()`), NOT via
@@ -61,10 +61,10 @@ function originOf(url) {
  * @property {{
  *   unlockVaultWithAccessKey: (vaultId: string, secret: string) => Buffer,
  *   openVaultWithAccessKey: (vaultId: string, secret: string) => { key: Buffer, keyId: string },
- *   openAllWithAdminKey: (privB64: string) => Map<string, Buffer>,
+ *   openAllWithAdminKeyGrant: (adminKey: string) => { keys: Map<string, Buffer>, identity: string },
  *   readVaultItems: (vaultId: string, key: Buffer) => any[],
  *   accessEnvelopeExists: (vaultId: string, keyId: string) => boolean,
- *   adminPublicKey: () => string | null,
+ *   adminLockIdentities: () => string[],
  * }} vaultStore  the STATELESS vault-store methods (no MRK / no singleton).
  * @property {(arg: { wcId: number, credential: any }) => any} fillDelegate  the
  *   main→preload fill effect (Leg 4 injects the real one; Leg 3 tests inject a fake).
@@ -156,12 +156,12 @@ function createVaultContext(deps = /** @type {any} */ ({})) {
   /** @type {Set<string>} unlocked vault ids (mirrors keys.keys()). */
   const unlockedIds = new Set();
   // Per-vault GRANT that opened each key (PR#112 finding 2): `{ mode:'access', keyId }`
-  // for a per-jar access key, or `{ mode:'admin', adminPub }` for the admin key. Revalidated
-  // per operation so a REVOKED access key (its envelope deleted) or a ROTATED admin key (the
-  // manager's admin pubkey changed) drops the affected live keys IMMEDIATELY — not only at
+  // for a per-jar access key, or `{ mode:'admin', identity }` for the admin key. Revalidated
+  // per operation so a REVOKED access key (its envelope deleted) or a REPLACED/REMOVED admin key (the
+  // lock identity it opened with is gone from the manager) drops the affected live keys IMMEDIATELY — not only at
   // teardown/idle. Without this, revocation/rotation prevents only FUTURE unlocks; an already
   // -unlocked session kept filling/listing/TOTP-ing until it happened to expire.
-  /** @type {Map<string, { mode: 'access', keyId: string } | { mode: 'admin', adminPub: string | null }>} */
+  /** @type {Map<string, { mode: 'access', keyId: string } | { mode: 'admin', identity: string }>} */
   const grants = new Map();
   /** @type {any} */
   let timer = null;
@@ -236,8 +236,10 @@ function createVaultContext(deps = /** @type {any} */ ({})) {
    * whose authorization no longer holds ON DISK:
    *   - `access` grant → the opening `access` envelope must still exist (a revoked key
    *     had its envelope deleted → drop);
-   *   - `admin` grant → the manager's admin pubkey must be UNCHANGED (a rotateAdminKey
-   *     overwrote it → the session's admin-derived keys are stale → drop).
+   *   - `admin` grant → the lock identity the keys were opened with must still be on disk
+   *     (`adminLockIdentities()` includes it). Replace, Remove and a compromise rotation
+   *     remove it → the session's admin-derived keys are stale → drop. FAIL-CLOSED: a store
+   *     without the method, or one that throws, drops the keys.
    * Any read error (deleted vault / gone manager) is treated as "no longer authorized" →
    * drop. Called at the top of every vault op so revocation/rotation takes effect on the
    * NEXT operation, never lingering until teardown/idle.
@@ -256,7 +258,9 @@ function createVaultContext(deps = /** @type {any} */ ({})) {
               : true;
         } else if (grant && grant.mode === 'admin') {
           stillValid =
-            typeof vaultStore.adminPublicKey === 'function' ? vaultStore.adminPublicKey() === grant.adminPub : true;
+            typeof vaultStore.adminLockIdentities === 'function'
+              ? vaultStore.adminLockIdentities().includes(grant.identity)
+              : false;
         } else {
           stillValid = true; // no grant recorded (older path) → nothing to revalidate against.
         }
@@ -292,7 +296,7 @@ function createVaultContext(deps = /** @type {any} */ ({})) {
    * same id (a re-unlock).
    * @param {string} vaultId
    * @param {Buffer} key
-   * @param {{ mode: 'access', keyId: string } | { mode: 'admin', adminPub: string | null }} [grant]
+   * @param {{ mode: 'access', keyId: string } | { mode: 'admin', identity: string }} [grant]
    *        what authorized this key (revalidate() checks it later); omitted on the
    *        keyless fallback path, which records no grant.
    */
@@ -316,8 +320,9 @@ function createVaultContext(deps = /** @type {any} */ ({})) {
    * Unlock this session's reachable vaults from the presented access key.
    *   - jar identity  → `unlockVaultWithAccessKey(jarId, accessKey)` (its OWN
    *     vault only; a per-jar access key holds no envelope for global/siblings).
-   *   - admin identity → `openAllWithAdminKey(accessKey)` (the X25519 admin private
-   *     key opens the MRK → every vault key), merged into `keys`.
+   *   - admin identity → `openAllWithAdminKeyGrant(accessKey)` (a `GFADMIN-…` admin key, or an
+   *     older X25519 admin key while one is still provisioned, opens the MRK → every vault
+   *     key), merged into `keys`; the lock identity comes from the SAME manager read.
    * A wrong/foreign key opens nothing → normal `{ unlocked: [], held }` (DD6), NOT a throw;
    * existing keys are untouched and `held` reports every vault id the session still holds.
    * @param {string} identity  jarId | 'admin'
@@ -329,12 +334,12 @@ function createVaultContext(deps = /** @type {any} */ ({})) {
     const opened = [];
     try {
       if (identity === 'admin') {
-        const map = vaultStore.openAllWithAdminKey(accessKey);
-        // Capture the admin pubkey ONCE as the grant marker (finding 2): a rotateAdminKey
-        // overwrites it, so per-op revalidation drops these admin-derived keys after rotation.
-        const adminPub = typeof vaultStore.adminPublicKey === 'function' ? vaultStore.adminPublicKey() : null;
+        // The identity of the lock that opened the keys is the grant marker (finding 2), read
+        // in the SAME manager read as the keys: a Replace/Remove/rotation removes it, so
+        // per-op revalidation drops these admin-derived keys.
+        const { keys: map, identity } = vaultStore.openAllWithAdminKeyGrant(accessKey);
         for (const [vaultId, key] of map) {
-          setKey(vaultId, key, { mode: 'admin', adminPub });
+          setKey(vaultId, key, { mode: 'admin', identity });
           opened.push(vaultId);
         }
       } else {

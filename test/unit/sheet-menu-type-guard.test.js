@@ -83,7 +83,8 @@ function harness() {
     vaultMintAccessKey: delegate('vaultMintAccessKey', { ok: true, secret: 's', keyId: 'k' }),
     vaultImportPreview: delegate('vaultImportPreview'),
     vaultRotateRecovery: delegate('vaultRotateRecovery', { ok: true, recoveryKeyDisplay: 'rk' }),
-    vaultRotateAdminKey: delegate('vaultRotateAdminKey', { ok: true, adminPrivateKeyB64: 'ak' }),
+    vaultRotateAdminKey: delegate('vaultRotateAdminKey', { ok: true, adminKey: 'ak' }),
+    vaultRemoveAdminKey: delegate('vaultRemoveAdminKey', { ok: true }),
     vaultChangeMaster: delegate('vaultChangeMaster'),
     vaultRecover: delegate('vaultRecover'),
     writeClipboard: (text) => writes.push(['clipboard', text]),
@@ -127,6 +128,11 @@ const CASES = {
     bytes: (p) => [p.secret],
     write: 'vaultRotateAdminKey'
   },
+  'menu-overlay:vault-remove-admin': {
+    payload: () => ({ token: 7, secret: u8() }),
+    bytes: (p) => [p.secret],
+    write: 'vaultRemoveAdminKey'
+  },
   'menu-overlay:vault-import': {
     payload: () => ({ token: 7, secret: u8(), secretKind: 'master' }),
     bytes: (p) => [p.secret],
@@ -160,7 +166,7 @@ const CASES = {
   }
 };
 
-test('the eleven previously un-guarded sheet channels are exactly the ones this suite covers, each with a non-empty menu-type list', () => {
+test('the twelve guarded sheet channels are exactly the ones this suite covers, each with a non-empty menu-type list', () => {
   assert.deepEqual(Object.keys(CASES).sort(), [
     'menu-overlay:auth-submit',
     'menu-overlay:bookmark-edit-submit',
@@ -168,6 +174,7 @@ test('the eleven previously un-guarded sheet channels are exactly the ones this 
     'menu-overlay:vault-change-master',
     'menu-overlay:vault-import',
     'menu-overlay:vault-recover',
+    'menu-overlay:vault-remove-admin',
     'menu-overlay:vault-rotate-admin',
     'menu-overlay:vault-rotate-recovery',
     'menu-overlay:vault-setup',
@@ -181,7 +188,7 @@ test('the eleven previously un-guarded sheet channels are exactly the ones this 
   // the lists the leg derived from the single sender site of each preload method
   assert.deepEqual(SHEET_MENU_TYPES['menu-overlay:vault-unlock'], ['vault-unlock']);
   assert.deepEqual(SHEET_MENU_TYPES['menu-overlay:vault-setup'], ['vault-set']);
-  for (const c of ['vault-stepup-mint', 'vault-rotate-recovery', 'vault-rotate-admin']) {
+  for (const c of ['vault-stepup-mint', 'vault-rotate-recovery', 'vault-rotate-admin', 'vault-remove-admin']) {
     assert.deepEqual(SHEET_MENU_TYPES[`menu-overlay:${c}`], ['vault-stepup']);
   }
   assert.deepEqual(SHEET_MENU_TYPES['menu-overlay:vault-import'], ['vault-import-unlock']);

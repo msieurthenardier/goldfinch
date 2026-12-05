@@ -42,7 +42,7 @@ const GATE_FILE = 'ipc-gate.js';
 /** @type {readonly string[]} */
 const RAW_EXCEPTIONS = Object.freeze([]);
 const EXPECTED_RAW_EXCEPTIONS = 0;
-const EXPECTED_CHANNELS = 211;
+const EXPECTED_CHANNELS = 213;
 
 const GATE_CLASS = {
   chrome: 'chrome',
@@ -60,9 +60,9 @@ const EXPECTED_CLASS_COUNTS = {
   chrome: 62,
   'owning-chrome': 30,
   'chrome-or-internal': 2,
-  internal: 77,
+  internal: 78,
   'tab-guest': 13,
-  sheet: 19,
+  sheet: 20,
   find: 1,
   'save-prompt': 6,
   'find-or-owning-chrome': 1
@@ -532,7 +532,7 @@ test('the class totals over the whole table are pinned', () => {
 test('a sheet registration takes its menu types from its own row in the one table; every sheet row is registered', () => {
   const { registrations } = scanTree();
   const sheet = registrations.filter((r) => r.cls === 'sheet');
-  assert.equal(sheet.length, 19);
+  assert.equal(sheet.length, 20);
   for (const r of sheet)
     assert.equal(r.extras, r.channel, `${r.channel} at ${r.label} must pass SHEET_MENU_TYPES['${r.channel}']`);
   assert.deepEqual(

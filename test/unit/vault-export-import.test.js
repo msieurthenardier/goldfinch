@@ -68,9 +68,11 @@ function roundTrip(bundle) {
 async function makeSource() {
   const dir = tmpDir();
   const store = makeStore(dir);
-  const { recoveryKeyDisplay, adminPrivateKeyB64 } = await store.setup({ masterPassword: MASTER });
+  const { recoveryKeyDisplay } = await store.setup({ masterPassword: MASTER });
+  // setup() mints no admin lock; mint one so the adopt tests can prove the donor's key is rejected.
+  const { adminKey } = await store.rotateAdminKey({ masterPassword: MASTER });
   store.saveItem('global', loginItem());
-  return { dir, store, recovery: recoveryKeyDisplay, adminPriv: adminPrivateKeyB64 };
+  return { dir, store, recovery: recoveryKeyDisplay, adminPriv: adminKey };
 }
 
 // ---------------------------------------------------------------------------
@@ -194,11 +196,11 @@ test('exportVault(global) builds a ciphertext-only bundle: master+recovery alway
     assert.equal(bundle.managerVersion, 1);
     assert.equal(bundle.sourceVaultId, 'global');
     assert.deepEqual(bundle.kdf, FAST_SCRYPT);
-    // master + recovery ALWAYS; this source is a with-admin (setup) manager, so the
-    // admin pair rides too — each ciphertext, no plaintext. (The no-admin omission
-    // half of the contract is pinned in vault-manager-v2.test.js.)
-    assert.equal(typeof bundle.adminPublicKeyB64, 'string');
-    for (const slot of ['master', 'recovery', 'admin']) {
+    // master + recovery ONLY: this source HAS an admin key, and no backup carries an admin
+    // lock of either kind (Mission 25 Flight 1).
+    assert.deepEqual(Object.keys(bundle.mrk).sort(), ['master', 'recovery']);
+    assert.equal('adminPublicKeyB64' in bundle, false);
+    for (const slot of ['master', 'recovery']) {
       assert.ok(bundle.mrk[slot] && typeof bundle.mrk[slot].ct === 'string', `mrk.${slot} present`);
     }
     // The embedded .gfvault doc: its mrk envelope + item ciphertext.
@@ -252,13 +254,13 @@ test('FRESH profile import (MASTER-kind adopt, M18 F3 Leg 2 / DD6 — NO admin m
       secretKind: 'master'
     });
     // The fresh branch's return shape (DD6): the fixed trio plus ONLY the
-    // force-rotated recovery secret — NO adminPrivateKeyB64 anywhere.
+    // force-rotated recovery secret — NO admin key anywhere.
     assert.equal(res.imported, true);
     assert.equal(res.fresh, true);
     assert.equal(res.vaultId, 'global');
     assert.equal(typeof res.recoveryKeyDisplay, 'string');
     assert.ok(res.recoveryKeyDisplay.length > 0, 'a new recovery display is returned');
-    assert.equal('adminPrivateKeyB64' in res, false, 'adopt no longer mints an admin key at all (DD6)');
+    assert.equal('adminKey' in res, false, 'adopt no longer mints an admin key at all (DD6)');
 
     // Vault file written; manager adopted; left UNLOCKED (analogous to setup).
     assert.ok(fs.existsSync(vaultPath(freshDir, 'global')), 'global vault written');
@@ -295,14 +297,14 @@ test('FRESH profile import (MASTER-kind adopt, M18 F3 Leg 2 / DD6 — NO admin m
 
     // No admin key is provisioned at all: BOTH the donor admin key and an arbitrary
     // well-formed admin key fail with the no-admin STATE error, never a GCM auth error.
-    const dummyAdminPriv = vc.generateAdminKeypair().privateKeyB64;
+    const dummyAdminPriv = vc.generateAdminSecret().display;
     for (const priv of [src.adminPriv, dummyAdminPriv]) {
       assert.throws(
         () => store.openAllWithAdminKey(priv),
         (e) => e instanceof vs.VaultStateError && e.message === 'no admin key provisioned'
       );
     }
-    assert.equal(store.adminPublicKey(), null, 'no admin key is provisioned on an adopted profile (DD6)');
+    assert.equal(store.adminLockState(), 'none', 'no admin key is provisioned on an adopted profile (DD6)');
   } finally {
     rm(src.dir);
     rm(freshDir);
@@ -358,7 +360,7 @@ test('FRESH profile import (RECOVERY-kind adopt, M18 F3 Leg 2 / DD6 — NO admin
     assert.equal(res.fresh, true);
     assert.equal(typeof res.recoveryKeyDisplay, 'string');
     assert.ok(res.recoveryKeyDisplay.length > 0);
-    assert.equal('adminPrivateKeyB64' in res, false, 'adopt no longer mints an admin key at all (DD6)');
+    assert.equal('adminKey' in res, false, 'adopt no longer mints an admin key at all (DD6)');
 
     // Forced rotation, recovery-kind: recovery rotated, donor MASTER retained (DD4), NO
     // admin fields written anywhere (DD6) — legal at v1 under ruling 10's relaxation.
@@ -382,7 +384,7 @@ test('FRESH profile import (RECOVERY-kind adopt, M18 F3 Leg 2 / DD6 — NO admin
 
     // No admin key is provisioned at all: BOTH the donor admin key and an arbitrary
     // well-formed admin key fail with the no-admin STATE error, never a GCM auth error.
-    const dummyAdminPriv = vc.generateAdminKeypair().privateKeyB64;
+    const dummyAdminPriv = vc.generateAdminSecret().display;
     for (const priv of [src.adminPriv, dummyAdminPriv]) {
       assert.throws(
         () => store.openAllWithAdminKey(priv),

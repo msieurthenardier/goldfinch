@@ -943,10 +943,19 @@ session's key identity, not a tool argument:
   global vault or sibling jars, so a jar automation session **cannot reach the global vault** in
   this flight (global logins via automation require the admin key — a dedicated global-scoped
   access-key tier is a deferred open question).
-- **Admin key** — `vaultUnlock`'s `accessKey` is the **X25519 admin private key (base64)**. It
-  opens the Manager Root Key and therefore **every** vault (including jar vaults created after
-  setup). Handing the admin private key over a tool argument is the intended admin-automation
-  unlock; the Automation page recommends against embedding it in config.
+- **Admin key** — `vaultUnlock`'s `accessKey` is the vault **admin key**, in one of two formats:
+  a **`GFADMIN-…`** key (256 random bits, 52 base32 characters in groups of 5; case, spaces and
+  hyphens after the prefix are ignored), which the operator creates with *Create / Replace admin
+  key*, or, **while one is still provisioned**, an older **X25519 admin private key (base64)**
+  minted by an earlier build. Either opens the Manager Root Key and therefore **every** vault
+  (including jar vaults created after the key was minted). A `GFADMIN-` key needs the symmetric
+  admin slot and an older key needs the retired X25519 pair; the wrong kind for the profile is a
+  normal `{ unlocked: [] }`. The session is tied to the lock that opened it: *Replace*, *Remove*
+  and a compromise rotation drop its vault keys on its next vault operation, as does any state
+  main cannot confirm. A new profile has no admin key until one is created, and an older Goldfinch
+  build cannot use a `GFADMIN-` key (it ignores the slot). Handing the admin key over a tool
+  argument is the intended admin-automation unlock; the Automation page recommends against
+  embedding it in config.
 
 **`vaultFill` wire policy (fill-only).** `vaultFill` resolves the login item by id from an unlocked
 reachable vault, then enforces **two** gates before filling:
@@ -997,7 +1006,7 @@ Sessions use JSON responses with no SSE stream, so teardown means a graceful `DE
 **Audit.** All five vault tools flow through the standard activity audit (below). The recorded
 `detail` carries the **item id** for `vaultFill` / `vaultTotp`, the **item id + resolved origin**
 for `vaultAnswerAuth`, and **nothing** for `vaultUnlock` /
-`vaultList` — **never** the `accessKey` (per-jar secret or admin private key), a password, a TOTP
+`vaultList` — **never** the `accessKey` (per-jar secret or admin key), a password, a TOTP
 secret, or a vault key.
 
 ## Result and refusal semantics

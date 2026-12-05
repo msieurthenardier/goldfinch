@@ -599,10 +599,13 @@ interface GoldfinchBridge {
   // onVaultRequestRotateAdmin is a bare trigger (reuses vault-stepup, mode 'rotate-admin');
   // onVaultAdminKeyShow carries the new one-time admin private key for the adminkey-show sheet.
   onVaultRequestRotateAdmin(cb: () => void): void;
-  onVaultAdminKeyShow(cb: (d: { adminPrivateKey: string }) => void): void;
+  // Remove admin key (Mission 25 F1 leg 2): a bare trigger (vault-stepup, mode 'remove-admin').
+  onVaultRequestRemoveAdmin(cb: () => void): void;
+  onVaultAdminKeyShow(cb: (d: { adminKey: string }) => void): void;
   // Vault lock-state (M12 F2 Leg 2 chrome-unlock, DD10): subscribe + init-time fetch.
-  onVaultLockState(cb: (d: { setUp: boolean; unlocked: boolean }) => void): void;
-  getVaultLockState(): Promise<{ setUp: boolean; unlocked: boolean }>;
+  // `retiredAdminLock`: the manager still holds an X25519 admin lock (absent from an older push = false).
+  onVaultLockState(cb: (d: { setUp: boolean; unlocked: boolean; retiredAdminLock?: boolean }) => void): void;
+  getVaultLockState(): Promise<{ setUp: boolean; unlocked: boolean; retiredAdminLock?: boolean }>;
   // Sortie 07: an MCP session holds vault keys (one boolean, own channel).
   onVaultAutomationHeld(cb: (d: { held: boolean }) => void): void;
   getVaultAutomationHeld(): Promise<{ held: boolean }>;
@@ -838,6 +841,7 @@ interface GoldfinchInternalBridge {
     unlocked: boolean;
     vaults: Array<{ vaultId: string; label: string; count?: number }>;
     adminProvisioned?: boolean;
+    adminLock?: 'none' | 'retired' | 'current' | 'both';
     compromiseReport?: {
       admin: boolean;
       vaultIds: string[];
@@ -1026,8 +1030,10 @@ interface GoldfinchInternalBridge {
   /** Request the recovery-key ROTATION sheet (reuses vault-stepup for a master-pw step-up). */
   requestRotateRecovery(): Promise<{ ok: boolean }>;
   /** Request the admin-key PROVISION/ROTATE sheet (reuses vault-stepup, mode 'rotate-admin'; the
-   * new admin private key is shown once on vault-adminkey-show). M12 F4 Leg 3. */
+   * new admin key is shown once on vault-adminkey-show). M12 F4 Leg 3. */
   requestRotateAdmin(): Promise<{ ok: boolean }>;
+  /** Request the REMOVE admin-key sheet (vault-stepup, mode 'remove-admin'). Mission 25 F1 leg 2. */
+  requestRemoveAdmin(): Promise<{ ok: boolean }>;
   /** Request the master-password CHANGE sheet (vault-change-master: old + new + confirm). */
   requestChangeMaster(): Promise<{ ok: boolean }>;
   /** Request the RECOVER-after-forgotten-master sheet (vault-recover: recovery key + new). */
@@ -1040,7 +1046,7 @@ interface GoldfinchInternalBridge {
   compromiseDismiss(): Promise<{ ok: boolean }>;
   /** Subscribe to vault lock-state transitions; the page re-queries on every push.
    * Returns a numeric handle for offVaultLockState. */
-  onVaultLockState(cb: (d: { setUp: boolean; unlocked: boolean }) => void): number;
+  onVaultLockState(cb: (d: { setUp: boolean; unlocked: boolean; retiredAdminLock?: boolean }) => void): number;
   /** Unsubscribe the vault-lock-state listener registered under handle h. */
   offVaultLockState(h: number): void;
 }

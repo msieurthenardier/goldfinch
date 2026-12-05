@@ -1411,10 +1411,11 @@ import {
   let vaultStepupBusy = false;
   /** @type {string | undefined} the target vault id for the mint — stashed per-init. */
   let vaultStepupTarget;
-  /** @type {'mint' | 'rotate-recovery' | 'rotate-admin'} the step-up operation — stashed per-init
-   * (M12 F4 Leg 2/3). The vault-stepup sheet is REUSED for recovery rotation's (DD3) and admin-key
-   * rotation/provision's (DD4) master-password step-up: same single-master-password re-auth UI,
-   * different store op + one-time display. */
+  /** @type {'mint' | 'rotate-recovery' | 'rotate-admin' | 'remove-admin' | 'refused'} the step-up
+   * operation — stashed per-init (M12 F4 Leg 2/3, Mission 25 F1 leg 2). The vault-stepup sheet is
+   * REUSED for recovery rotation's (DD3), admin-key create/replace (DD4) and admin-key removal's
+   * master-password step-up: same single-master-password re-auth UI, different store op +
+   * one-time display. `'refused'` is an unknown mode or a non-object model: nothing is invoked. */
   let vaultStepupMode = 'mint';
 
   // no `items` — roving no-ops; Tab-cycling + Escape are the modal-card helper below.
@@ -1427,6 +1428,9 @@ import {
       vaultStepupBusy = false;
       vaultStepupNode.classList.remove('hidden');
       vaultStepup.input.focus();
+      // onOpen clears the error and focuses the input; re-apply the mode so a refused sheet
+      // keeps its disabled state and message (it is applied in renderStepup too).
+      applyStepupMode();
     },
     onClose() {
       // Scrub the field's DOM value on close (best-effort — the input V8 strings
@@ -1441,9 +1445,10 @@ import {
   // whose vault file doesn't exist yet — no item ever saved into it). No reason (or an
   // unmapped one) keeps the per-mode wrong-password copy — auth refusals arrive as a
   // bare { ok:false }.
-  /** @param {'mint' | 'rotate-recovery' | 'rotate-admin'} mode
+  /** @param {'mint' | 'rotate-recovery' | 'rotate-admin' | 'remove-admin' | 'refused'} mode
    * @param {string | undefined} reason @returns {string} */
   function vaultStepupErrorCopy(mode, reason) {
+    if (mode === 'refused') return "This action isn't available.";
     if (reason === 'busy') return 'A rotation is already in progress.';
     if (reason === 'state' && mode === 'mint') {
       return 'No vault for this jar yet — save an item into it first, then mint.';
@@ -1451,8 +1456,10 @@ import {
     return mode === 'rotate-recovery'
       ? 'Wrong master password. The recovery key was not rotated.'
       : mode === 'rotate-admin'
-        ? 'Wrong master password. The admin key was not rotated.'
-        : 'Wrong master password. Nothing was minted.';
+        ? 'Wrong master password. No admin key was made.'
+        : mode === 'remove-admin'
+          ? 'Wrong master password. The admin key was not removed.'
+          : 'Wrong master password. Nothing was minted.';
   }
 
   // Submit → the DEDICATED stepup-mint channel. Client-side: empty guard only (no confirm —
@@ -1460,6 +1467,9 @@ import {
   // the stashed target, act on { ok, reason? }. The sheet-side copy is zeroized after the
   // round-trip; main zeroizes its own Buffer copy + the transferred array (dual-zeroize).
   async function submitVaultStepup() {
+    // A refused mode invokes nothing — Enter reaches here through the input's keydown listener
+    // even while the input is disabled-looking, and must never fall through to the mint channel.
+    if (vaultStepupMode === 'refused') return;
     if (report.sent || report.token == null || vaultStepupBusy) return;
     const value = vaultStepup.input.value;
     if (!value) {
@@ -1480,10 +1490,13 @@ import {
             // new recovery key + drives vault-recovery-show (post-write). No target.
             await window.menuOverlay.rotateRecovery({ token, secret })
           : mode === 'rotate-admin'
-            ? // M12 F4 Leg 3: admin-key rotation/provision's master-password step-up. On success main
-              // mints the new admin keypair + drives vault-adminkey-show (post-write). No target.
+            ? // M12 F4 Leg 3: admin-key create/replace's master-password step-up. On success main
+              // mints the new admin key + drives vault-adminkey-show (post-write). No target.
               await window.menuOverlay.rotateAdminKey({ token, secret })
-            : await window.menuOverlay.stepupMint({ token, secret, target });
+            : mode === 'remove-admin'
+              ? // Mission 25 F1 leg 2: remove the admin key. Main broadcasts and closes; no display.
+                await window.menuOverlay.removeAdminKey({ token, secret })
+              : await window.menuOverlay.stepupMint({ token, secret, target });
     } catch {
       // A rejected invoke degrades to an inline error, not a crash.
       res = { ok: false };
@@ -1521,7 +1534,7 @@ import {
   });
   attachModalCard({
     node: vaultStepupNode,
-    getCycle: () => [vaultStepup.input, vaultStepup.submit, vaultStepup.cancel],
+    getCycle: () => [vaultStepup.input, vaultStepup.submit, vaultStepup.cancel].filter((el) => !el.disabled),
     close: (stimulus) => {
       report.lastStimulus = stimulus;
       menuController.close(vaultStepupEntry);
@@ -1535,21 +1548,54 @@ import {
    * is the F3 access-key step-up.
    * @param {any} model */
   function renderStepup(model) {
-    vaultStepupMode =
-      model && (model.mode === 'rotate-recovery' || model.mode === 'rotate-admin') ? model.mode : 'mint';
-    vaultStepupTarget = model && typeof model.target === 'string' ? model.target : undefined;
-    if (vaultStepupMode === 'rotate-recovery') {
+    const isObject = model !== null && typeof model === 'object' && !Array.isArray(model);
+    if (!isObject) {
+      vaultStepupMode = 'refused';
+    } else if (model.mode === undefined || model.mode === null) {
+      vaultStepupMode = 'mint'; // the mint opener and the audit hook pass `{ target }` only
+    } else if (model.mode === 'rotate-recovery' || model.mode === 'rotate-admin' || model.mode === 'remove-admin') {
+      vaultStepupMode = model.mode;
+    } else {
+      vaultStepupMode = 'refused'; // an unknown mode can no longer mint
+    }
+    vaultStepupTarget = isObject && typeof model.target === 'string' ? model.target : undefined;
+    applyStepupMode();
+  }
+
+  /** Apply `vaultStepupMode` to the card: lede, submit label, and the disabled/error state. Called
+   * from renderStepup AND onOpen (onOpen clears the error and focuses the input, so a state set
+   * only in renderStepup would be lost). Every non-refused mode re-enables the controls and
+   * clears the error, so a same-type replace that skips onOpen cannot leave a refused sheet dead. */
+  function applyStepupMode() {
+    const mode = vaultStepupMode;
+    if (mode === 'rotate-recovery') {
       vaultStepup.lede.textContent =
         'Rotating your recovery key needs a fresh master-password confirmation, even while the vault is unlocked.';
       vaultStepup.submit.textContent = 'Rotate recovery key';
-    } else if (vaultStepupMode === 'rotate-admin') {
+    } else if (mode === 'rotate-admin') {
       vaultStepup.lede.textContent =
-        'Provisioning or rotating your admin key needs a fresh master-password confirmation, even while the vault is unlocked.';
-      vaultStepup.submit.textContent = 'Provision admin key';
+        'Making a new admin key needs a fresh master-password confirmation, even while the vault is unlocked. Any admin key you have now stops working.';
+      vaultStepup.submit.textContent = 'Make new admin key';
+    } else if (mode === 'remove-admin') {
+      vaultStepup.lede.textContent =
+        'Removing your admin key needs a fresh master-password confirmation. Admin automation will stop working until you create a new one.';
+      vaultStepup.submit.textContent = 'Remove admin key';
+    } else if (mode === 'refused') {
+      vaultStepup.lede.textContent = '';
+      vaultStepup.submit.textContent = 'Unavailable';
     } else {
       vaultStepup.lede.textContent =
         'Minting an access key needs a fresh master-password confirmation, even while the vault is unlocked.';
       vaultStepup.submit.textContent = 'Mint access key';
+    }
+    const refused = mode === 'refused';
+    vaultStepup.input.disabled = refused;
+    vaultStepup.submit.disabled = refused;
+    if (refused) {
+      vaultStepup.error.textContent = vaultStepupErrorCopy('refused', undefined);
+      vaultStepup.cancel.focus();
+    } else if (vaultStepup.error.textContent === vaultStepupErrorCopy('refused', undefined)) {
+      vaultStepup.error.textContent = '';
     }
   }
 
@@ -1612,7 +1658,7 @@ import {
 
   /* -------------------------------------------- template: vault-adminkey-show */
   // ONE-TIME minted-admin-key display (M12 F4 Leg 3 admin-key-provision, DD4) — read-only and
-  // DISMISS-DISABLED, MIRRORING vault-accesskey-show. The { adminPrivateKey } arrives in the
+  // DISMISS-DISABLED, MIRRORING vault-accesskey-show. The { adminKey } arrives in the
   // channel-3 init model; it is rendered via textContent only, copied via main's OS-clipboard
   // write, and its reference is DROPPED on close (never re-emitted on model-replace). Escape /
   // backdrop / window-blur must NOT close it — only the explicit acknowledge (the private key is
@@ -1661,7 +1707,7 @@ import {
    * it for Copy. Re-reads the model each init, so a model-replace never re-emits a stale key.
    * @param {any} model */
   function renderAdminKey(model) {
-    adminKeySecret = model && typeof model.adminPrivateKey === 'string' ? model.adminPrivateKey : '';
+    adminKeySecret = model && typeof model.adminKey === 'string' ? model.adminKey : '';
     adminKey.keyValue.textContent = adminKeySecret || '';
   }
 

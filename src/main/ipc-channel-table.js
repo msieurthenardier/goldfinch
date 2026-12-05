@@ -122,6 +122,7 @@ const CHANNEL_CLASS = Object.freeze({
   'internal-vault-browser-import-commit': 'internal',
   'internal-vault-request-rotate-recovery': 'internal',
   'internal-vault-request-rotate-admin': 'internal',
+  'internal-vault-request-remove-admin': 'internal',
   'internal-vault-request-change-master': 'internal',
   'internal-vault-request-recover': 'internal',
   'internal-vault-request-compromise': 'internal',
@@ -163,6 +164,7 @@ const CHANNEL_CLASS = Object.freeze({
   'menu-overlay:vault-import': 'sheet',
   'menu-overlay:vault-rotate-recovery': 'sheet',
   'menu-overlay:vault-rotate-admin': 'sheet',
+  'menu-overlay:vault-remove-admin': 'sheet',
   'menu-overlay:vault-change-master': 'sheet',
   'menu-overlay:vault-recover': 'sheet',
   'menu-overlay:vault-compromise': 'sheet',
@@ -274,7 +276,7 @@ const CHANNEL_CLASS = Object.freeze({
  *
  * The lists are the single sender site of each preload method in
  * `src/renderer/menu-overlay.js` (wire menu types, not templates): the three step-up channels
- * (`mint`, `rotate-recovery`, `rotate-admin`) are one card in three modes and the mode is not in
+ * (`mint`, `rotate-recovery`, `rotate-admin`, `remove-admin`) are one card in four modes and the mode is not in
  * the current-menu record, so they are not separable by menu type.
  *
  * @type {Readonly<Record<string, 'any-open-menu' | 'sender-only' | readonly string[]>>}
@@ -293,6 +295,7 @@ const SHEET_MENU_TYPES = Object.freeze({
   'menu-overlay:vault-stepup-mint': Object.freeze(['vault-stepup']),
   'menu-overlay:vault-rotate-recovery': Object.freeze(['vault-stepup']),
   'menu-overlay:vault-rotate-admin': Object.freeze(['vault-stepup']),
+  'menu-overlay:vault-remove-admin': Object.freeze(['vault-stepup']),
   'menu-overlay:vault-import': Object.freeze(['vault-import-unlock']),
   'menu-overlay:vault-change-master': Object.freeze(['vault-change-master']),
   'menu-overlay:vault-recover': Object.freeze(['vault-recover']),

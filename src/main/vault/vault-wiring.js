@@ -152,12 +152,25 @@ function createVaultWiring(deps) {
     return _vaultStore;
   }
 
-  // DD10 lock-state projection. `{ setUp, unlocked }` is the WHOLE truth the chrome
+  // DD10 lock-state projection. `{ setUp, unlocked, retiredAdminLock }` is the WHOLE truth the chrome
   // indicator needs; it is pushed on every transition (onLock/onUnlock) and also
   // fetched once at chrome init (getVaultLockState) — a fresher push always wins.
   function computeVaultLockState() {
     const store = getVaultStore();
-    return { setUp: store.isSetUp(), unlocked: store.isUnlocked() };
+    const setUp = store.isSetUp();
+    // Retired-lock flag (Mission 25 F1 leg 2): true while the manager still holds an X25519 admin
+    // lock (state 'retired' or 'both'). adminLockState() reads manager fields, readable locked;
+    // a read failure is false (this projection never throws).
+    let retiredAdminLock = false;
+    if (setUp) {
+      try {
+        const lock = store.adminLockState();
+        retiredAdminLock = lock === 'retired' || lock === 'both';
+      } catch {
+        retiredAdminLock = false;
+      }
+    }
+    return { setUp, unlocked: store.isUnlocked(), retiredAdminLock };
   }
   function broadcastVaultLockState() {
     const state = computeVaultLockState();

@@ -695,7 +695,7 @@ const VAULT_TOOLS = [
       'Unlock the password vaults reachable by THIS automation session, using the presented access secret. ' +
       "A JAR key's session interprets accessKey as that jar's per-jar vault access secret and unlocks ONLY that jar's vault " +
       '(a per-jar access key holds no envelope for the global vault or sibling jars — global logins via automation require the admin key). ' +
-      'An ADMIN session interprets accessKey as the X25519 admin private key (base64) and unlocks EVERY vault. ' +
+      'An ADMIN session interprets accessKey as the admin key and unlocks EVERY vault: a `GFADMIN-…` key, or an older X25519 admin private key (base64) while one is still provisioned. ' +
       'Returns { unlocked: [vaultId, …], held: [vaultId, …] } — a wrong/foreign key unlocks nothing ({ unlocked: [] }), a NORMAL result, not an error. ' +
       '`held` lists every vault this session holds after the call, so a wrong key reports what remains unlocked. ' +
       "An operator vault lock (Lock now or idle auto-lock) zeroizes every session's vault keys; after one, held is empty and you must call vaultUnlock again. " +
@@ -706,7 +706,7 @@ const VAULT_TOOLS = [
         accessKey: {
           type: 'string',
           description:
-            'the per-jar vault access secret (jar session) or the X25519 admin private key in base64 (admin session)'
+            'the per-jar vault access secret (jar session) or the admin key (admin session): a GFADMIN-… key, or an older X25519 private key in base64'
         }
       },
       required: ['accessKey']

@@ -21,7 +21,7 @@ the one credential a fill effect injects.
   and internal partitions have no vaults at all. The boundary is enforced by key derivation,
   not policy.
 - **Master-equivalent secrets never touch the vault page DOM.** Master password, recovery
-  key, per-jar access secret, and admin private key are entered and displayed only through
+  key, per-jar access secret, and admin key are entered and displayed only through
   the chrome-owned menu-overlay **sheet**, over a dedicated dual-zeroized Buffer channel.
 - **Fill-only automation.** The five MCP vault tools can unlock, browse metadata, read a
   live TOTP code, fill a matching credential into a page, or answer a pending HTTP
@@ -62,28 +62,40 @@ Everything lives under `userData/vaults/`:
     "format": "gfmanager",
     "version": 1,
     "kdf": { "algo": "scrypt", "N": 131072, "r": 8, "p": 2, "maxmem": 201326592 },
-    "adminPublicKeyB64": "<base64-spki-der>",
     "mrk": {
-      "master":   { "keyId": "master",    "type": "scrypt",        "salt": "<b64>", "iv": "<b64>", "ct": "<base64-ciphertext>", "tag": "<b64>" },
-      "recovery": { "keyId": "recovery",  "type": "hkdf-recovery", "salt": "<b64>", "iv": "<b64>", "ct": "<base64-ciphertext>", "tag": "<b64>" },
-      "admin":    { "keyId": "admin-pub", "type": "x25519",        "salt": "<b64>", "epk": "<b64>", "iv": "<b64>", "ct": "<base64-ciphertext>", "tag": "<b64>" }
+      "master":      { "keyId": "master",    "type": "scrypt",        "salt": "<b64>", "iv": "<b64>", "ct": "<base64-ciphertext>", "tag": "<b64>" },
+      "recovery":    { "keyId": "recovery",  "type": "hkdf-recovery", "salt": "<b64>", "iv": "<b64>", "ct": "<base64-ciphertext>", "tag": "<b64>" },
+      "adminSecret": { "keyId": "admin-<16 hex>", "type": "hkdf-admin", "salt": "<b64>", "iv": "<b64>", "ct": "<base64-ciphertext>", "tag": "<b64>" }
     }
   }
   ```
 
-  The only plaintext of consequence is `adminPublicKeyB64` (a *public* key). All three MRK
-  wraps are ciphertext.
+  Every field of consequence is ciphertext; the manager holds no plaintext secret or public key
+  of the current format. `mrk.adminSecret` is **optional** (it exists only while the operator
+  has created an admin key), and a profile `setup()` writes has just `master` and `recovery`.
+
+  **The retired X25519 admin lock (read-only, permanent).** Builds before Mission 25 wrote
+  the admin lock as an X25519 seal: `mrk.admin` (`"keyId": "admin-pub"`, `"type": "x25519"`,
+  with an `epk`) plus a plaintext `adminPublicKeyB64` beside `mrk`. Those documents still
+  load and the old admin key still opens them (`openAdminSeal`, `importAdminPrivateKey` stay
+  as a permanent read path, like `READABLE_VAULT_VERSIONS`), but **no code writes the pair
+  any more**: Replace deletes it, Remove deletes it, setup never writes it, no backup carries
+  it, and a source scan (`no-x25519-writer-invariant.test.js`) keeps every X25519 writer out of
+  `src/main/**`. A manager may even hold both locks (`both`: an older build provisioned over
+  a new profile); the admin state is derived from the fields — `none`, `retired` (the pair
+  only), `current` (`mrk.adminSecret` only), `both` — and never stored. An older build
+  ignores `mrk.adminSecret` (it opens, its `openAllWithAdminKey` says `no admin key
+  provisioned`, and its in-place writers keep the slot), so the manager version did not change.
 
   **The admin fields are optional at BOTH versions (M18 F2 Leg 1 for v2; relaxed to v1
-  M18 F3 Leg 2).** A manager document may omit `mrk.admin` and `adminPublicKeyB64`
-  entirely — an unprovisioned (or compromise-revoked, or never-minted-on-adopt) admin
-  slot is a deliberate state, not corruption. When present they are validated identically
-  at both versions, and they are present *together* or absent *together* (a lone seal or
-  lone public key is malformed → `VaultFormatError`). v1 originally required the pair
-  (every profile `setup()` writes it, so no legitimately-created v1 profile changes
-  behavior); the relaxation is what makes a no-admin fresh adopt of a v1-effective bundle
-  legal — see Portability below. The trade-off, accepted: a slot-deletion tamper on a v1
-  manager now degrades to the no-admin *state* instead of a loud format error; envelope
+  M18 F3 Leg 2).** A manager document may omit every admin field — an unprovisioned (or
+  compromise-revoked, or never-minted) admin slot is a deliberate state, not corruption.
+  The retired pair is validated identically at both versions and is present *together* or
+  absent *together* (a lone seal or lone public key is malformed → `VaultFormatError`);
+  `mrk.adminSecret` must be envelope-shaped with a `keyId` matching `^admin-[0-9a-f]{16}$` and
+  `type: "hkdf-admin"`, or the store refuses to load (the same load-loudly rule). The
+  trade-off, accepted: a slot-deletion tamper now degrades to the no-admin *state* instead of
+  a loud format error; envelope
   integrity itself stays GCM/AAD-protected regardless. Manager envelopes bind the
   *document's* stated version in their AAD, and a document's envelopes are always
   homogeneous: v2 is written only by operations that rewrite the full envelope set
@@ -291,20 +303,22 @@ parameters are preserved. This supersedes in part the Mission 18 Flight 2 "prese
 ## Key hierarchy — the MRK model
 
 `setup()` mints **one random 256-bit Manager Root Key (MRK)**. The MRK is never stored in
-plaintext; it is wrapped three independent ways in `manager.json`:
+plaintext; it is wrapped two independent ways in `manager.json`, plus a third that exists only
+once the operator creates an admin key:
 
 | Slot | Wrapping-key derivation | Grantee |
 |---|---|---|
 | `master`   | `scrypt(password, salt, params)` — async, stretched (only the master password is low-entropy) | the human's master password |
 | `recovery` | `hkdf(recoveryMaterial, salt, info)` — high-entropy | the one-time printed recovery key |
-| `admin`    | X25519 ECDH → `hkdf(sharedSecret)` — asymmetric seal to the admin public key | the operator-held admin private key |
+| `adminSecret` (optional) | `hkdf(adminSecret, salt, "gfvault/admin-secret/v1")` — 256 random bits, high-entropy; `keyId` `admin-<16 hex>`, fresh on every mint | the operator-held `GFADMIN-…` admin key (52 base32 characters in groups of 5) |
+| `admin` (retired, read-only) | X25519 ECDH → `hkdf(sharedSecret)` — asymmetric seal to the admin public key | an admin private key minted before Mission 25; nothing writes this slot any more |
 
 Every **vault key** (the global vault's and each jar vault's) is in turn wrapped under the
 MRK — a single `mrk` envelope on each `.gfvault`. So:
 
 - **master OR recovery OR admin** unwraps the MRK, which unwraps **every** vault key —
   including jar vaults created *after* setup, with no new operator secret at jar creation
-  (the "seal to future" property). See `wrapMaster`/`wrapRecovery`/`sealToAdmin` in
+  (the "seal to future" property). See `wrapMaster`/`wrapRecovery`/`wrapAdminSecret` in
   `vault-crypto.js` and `_writeVaultForKey` in `vault-store.js`.
 - **A per-jar automation access key** wraps the individual vault key **directly** (an
   `access` envelope on that jar's `.gfvault`). It holds no envelope for the MRK, so it opens
@@ -314,7 +328,7 @@ MRK — a single `mrk` envelope on each `.gfvault`. So:
 **Why the indirection.** Because vault keys are wrapped under the MRK (not under the master
 password directly), a rotation rewrites only `manager.json` — the (potentially large) set of
 `.gfvault` files is never touched. Changing the master password, rotating the recovery key,
-or rotating the admin key each re-wraps a single MRK slot and rewrites `manager.json` alone.
+or replacing or removing the admin key each re-wraps (or deletes) a single MRK slot and rewrites `manager.json` alone.
 
 The manager-envelope AAD binds the **manager** document version (`gfmanager`), while the
 `mrk` envelope on each `.gfvault` binds the **vault** document version (`gfvault`); the two
@@ -434,7 +448,7 @@ business logic and no privileged APIs; it renders a model and runs the APG keybo
   transferred array (dual-zeroize); the sheet-side copy is `.fill(0)`'d after the round-trip.
   These ride dedicated channels (e.g. `menu-overlay:vault-setup`, `…:vault-change-master`),
   never the generic activation channel.
-- **Dismiss-locked one-time displays.** The recovery key and the admin private key are shown
+- **Dismiss-locked one-time displays.** The recovery key and the admin key are shown
   exactly once. Their sheets are registered `dismissible: false`: Escape, backdrop click, and
   window-blur do not close them — only an explicit "acknowledge" does (the value is
   unrecoverable, so an accidental dismiss must not lose it). On close the reference is dropped
@@ -468,7 +482,7 @@ business logic and no privileged APIs; it renders a model and runs the APG keybo
   still-open sheet (its `if (currentMenu) { … }` branch), clobbering the first secret before
   it is acknowledged — a lockout-class trap for an unrecoverable value. Fresh-profile adopt
   (the first flow to surface two one-time secrets in one operation — a rotated recovery key
-  and a rotated admin private key) establishes the idiom instead: stash the second secret,
+  and a rotated admin key) establishes the idiom instead: stash the second secret,
   show only the first sheet, and chain the second on the first's explicit acknowledgment. See
   `src/main/register-overlay-ipc.js`'s `menu-overlay:vault-import` handler (`stashAdoptAdminKey`
   + the `vault-recovery-show` send) and its `menu-overlay:activated` handler (the
@@ -689,9 +703,15 @@ consumer reference: `docs/mcp-automation.md` (*Vault tools*).
   - A **jar key** session interprets `vaultUnlock`'s `accessKey` as that jar's per-jar vault
     access secret and unlocks only that jar's vault (`unlockVaultWithAccessKey`) — it
     structurally cannot reach the global vault or a sibling.
-  - An **admin key** session interprets `accessKey` as the X25519 admin private key (base64),
-    opens the MRK, and unlocks every vault (`openAllWithAdminKey`), including jar vaults
-    created after setup.
+  - An **admin key** session interprets `accessKey` as the admin key, opens the MRK, and
+    unlocks every vault (`openAllWithAdminKeyGrant`), including jar vaults created after the
+    key was minted. A key starting `GFADMIN-` (any case; spaces and hyphens ignored) is the
+    symmetric admin secret and needs `mrk.adminSecret`; anything else is treated as an older
+    X25519 private key (base64) and needs the retired pair. The grant records the identity of
+    the lock that opened it (`sym:<keyId>` or `x25519:<public key>`), read in the same manager
+    read as the keys, and every vault operation revalidates it against
+    `adminLockIdentities()`: Replace, Remove and a compromise rotation drop the session's keys
+    on its next operation, and a store that cannot answer drops them too (fail closed).
 - **`vaultFill` gates twice** before handing `{ wcId, credential }` to the internal fill
   effect: jar membership (a jar session naming a foreign tab → `automation: out-of-jar`, the
   same session-object-identity check the drive/observe tools use; admin may target any tab),
@@ -1299,10 +1319,13 @@ v2 shape — the "one-row case" of the same flow.
 (every input is already on disk) and take **no password**. Everything carried is
 ciphertext:
 
-- the manager's MRK envelopes — `master` and `recovery` always; the `admin` envelope +
-  the admin **public** key (`adminPublicKeyB64`) only when an admin key is provisioned
-  (a no-admin manager, e.g. after a compromise-mode rotation or a no-admin adopt, exports
-  without them),
+- the manager's MRK envelopes — `master` and `recovery`, and **nothing else**. No backup
+  carries an admin lock of either kind (no `mrk.admin`, no `adminPublicKeyB64`, no
+  `mrk.adminSecret`), whatever state the profile is in: no restore path ever opened a
+  bundle's admin lock (adopt writes `master` + a fresh `recovery` only, and a merge re-keys
+  under the destination's own MRK), so carrying one only left a quantum-breakable key in the
+  file. A bundle made before Mission 25 that still carries the X25519 pair restores as before
+  and the pair is ignored; never written to the adopted manager,
 - the KDF params,
 - the source manager's stated version (`managerVersion`; absent ⇒ 1 in old bundles) — the
   envelopes are AAD-bound to it, so import unwraps at the bundle's stated version,
@@ -1340,7 +1363,8 @@ ciphertext:
   that plaintext value as-is instead of decrypting.
 
 No plaintext secret ever enters the bundle. Carrying the MRK envelope set preserves
-recovery-key (and, when provisioned, admin) portability on the far side.
+recovery-key portability on the far side (the admin key never travels: an admin key is
+created again on the new profile when it is wanted).
 
 Both import paths bind the embedded document to the id its bundle states (see *File version 2* above) and write **version-2** files bound to the **destination** id, which may differ from the source's.
 
@@ -1598,7 +1622,7 @@ scrolled-down row still shows its outcome (Sortie 04 HAT fixes).
 
 ## Rotation & recovery
 
-The four **single-slot** rotations require the manager unlocked and a **step-up re-auth**,
+The single-slot operations (the four rotations and Remove) require the manager unlocked and a **step-up re-auth**,
 rewrite exactly **one** `manager.json` slot, and never re-key the MRK — item ciphertext,
 the other MRK slots, and every `.gfvault` file are untouched. (**Compromise mode**, below,
 is the deliberate exception: it re-keys everything.)
@@ -1608,20 +1632,22 @@ is the deliberate exception: it re-keys everything.)
 | `rotateRecovery` | master-password re-unwrap | mints a fresh recovery key, re-wraps `mrk.recovery`, returns the new one-time display |
 | `changeMasterPassword` | **old**-password re-unwrap | re-wraps `mrk.master` under the new password |
 | `recoverMasterPassword` | the **recovery key IS the step-up** | works **from locked**: the recovery key unwraps and installs the MRK (leaving the user unlocked), then re-wraps `mrk.master` under a new password |
-| `rotateAdminKey` | master-password re-unwrap | mints a **fresh** X25519 keypair unconditionally (also the from-scratch provision), re-seals `mrk.admin`, overwrites `adminPublicKeyB64`, returns the new one-time private key; the prior admin key can no longer unwrap the MRK |
+| `rotateAdminKey` (**Replace**) | master-password re-unwrap | mints a **fresh** 256-bit admin secret unconditionally (also the from-scratch create), wraps the MRK into `mrk.adminSecret` under a new `keyId`, deletes any retired X25519 pair (`mrk.admin` + `adminPublicKeyB64`) in the same write, returns `{ adminKey }` (the one-time `GFADMIN-…` string); the prior key of either kind can no longer unwrap the MRK |
+| `removeAdminKey` (**Remove**) | master-password re-unwrap | deletes every admin field (`mrk.admin`, `adminPublicKeyB64`, `mrk.adminSecret`) in one write; a no-op success when there is none; master and recovery are untouched, and no admin key of either kind opens anything afterwards |
 
 `recoverMasterPassword` is a single dedicated op — not an `authenticated` flag on
 `changeMasterPassword` (which would bypass the old-password step-up). `rotateAdminKey` mints
-anew every time because F3's setup-minted admin private key was discarded; both the sealed
-envelope **and** the stored public key are overwritten together (a stale public key would
-mismatch the seal and corrupt a subsequent export).
+anew every time (there is no old-key input); `setup()` no longer mints an admin key at all, so
+a new profile has no admin lock until the operator creates one. Both operations keep the
+manager's document version and write the new envelope at it (the AAD binds it).
 
 **Compromise mode (`compromiseRotate`, M18)** is the one rotation that *does* re-key the
 MRK — the answer to "a party already extracted my key material". One operator action
 (Settings → "Rotate Everything…" → confirm → the combined credential sheet) mints a fresh
 MRK **and** a fresh key for every vault, re-encrypts every vault's items, **drops every
-per-jar access envelope**, **removes the admin provision** (the manager is rewritten at
-version 2 with no admin slot — re-provision afterward via `rotateAdminKey`), and re-wraps
+per-jar access envelope**, **removes the admin lock of either kind** (the manager is rewritten at
+version 2 with no admin slot — the "Everything rotated" report counts any admin lock as revoked;
+create a new one afterward via `rotateAdminKey`), and re-wraps
 under a required **new** master password (new ≠ old, enforced on both branches). Two
 credential branches, both reachable from either lock state: the current master password,
 or the recovery key (the "forgot password" switch on the sheet). The whole rewrite is a
@@ -1641,7 +1667,7 @@ progress") — retry after it completes.
   envelopes are dropped as above, so each file ends with exactly one `mrk` envelope.
 - **Scope of the sever**: compromise mode severs the **live profile** — after it, no
   previously issued or extracted key material (old master password, old recovery key,
-  admin private key, per-jar access keys, even a raw captured MRK or vault key) opens
+  admin key, per-jar access keys, even a raw captured MRK or vault key) opens
   anything in this profile. It does **not** reach previously exported bundle files the
   operator holds: a pre-rotation `.gfvaultbundle` still opens with the secrets it was
   exported under (it carries its own envelope set), so treat old bundles as carrying the
@@ -1672,7 +1698,7 @@ full compromise-mode rotation) the adopter runs afterward, not part of adopt.
   fail-soft (the registry entry is already gone), ENOENT-tolerant (a jar with no `.gfvault` is
   a clean no-op), and guards the global vault internally. The renderer can call `hasVault`
   first to offer an export before the delete. There is no per-vault "manager row" to prune —
-  `manager.json` holds only the MRK set + KDF + admin public key.
+  `manager.json` holds only the MRK set + KDF.
 - **`deleteVault` refuses `global`.** A jar delete can never remove the manager-wide global
   vault; the global vault is independent of any jar and is removed by no jar operation.
 
@@ -1687,9 +1713,12 @@ no plaintext key and adding no fourth recovery route.
 
 **What the vault protects against:**
 
-- **At-rest disk theft.** All items and all vault keys are ciphertext on disk; only the admin
-  *public* key is plaintext. A stolen profile yields nothing without the master password,
-  recovery key, or admin private key. A wrong key fails GCM authentication.
+- **At-rest disk theft.** All items and all vault keys are ciphertext on disk, and a stolen
+  profile yields nothing without the master password, recovery key, or admin key. A wrong key
+  fails GCM authentication. The one exception is an old **X25519 admin lock** (a profile or
+  backup from before this version): its public key sits in the clear in `manager.json`, and
+  that is **not** harmless under a quantum assumption (next section). A profile with a
+  `GFADMIN-` admin lock, or none, stores no public key at all.
 - **Per-jar isolation.** A per-jar automation access key opens only its own vault (it holds
   no MRK envelope). Burner and internal partitions have no vaults.
 - **The automation scope boundary.** The fill-only wire never returns a stored password;
@@ -1784,11 +1813,47 @@ no plaintext key and adding no fourth recovery route.
   (`changeMasterPassword` from the rotation section) — or, for the suspected-compromise
   case, a full compromise-mode rotation — without ever seeing the offer card.
 
-**The admin key — break-glass / multi-vault.** The X25519 admin key is the intended path for
+**The admin key — break-glass / multi-vault.** The admin key (a symmetric `GFADMIN-…` secret;
+an older X25519 key keeps working until replaced or removed) is the intended path for
 opening every vault at once (multi-vault automation, operator break-glass). Handing the admin
-private key over an automation tool argument is the supported admin-automation unlock, though
-the Automation page recommends against embedding it in config. It is also the only per-op route
+key over an automation tool argument is the supported admin-automation unlock, though
+keep it out of any config file that is committed, synced or shared, because the key opens every vault.
+It is also the only per-op route
 that reaches jar vaults created after setup.
+
+**Under a quantum assumption.** The vault's root key (the MRK) is wrapped in `manager.json` under
+the master password, the recovery key and, if one exists, an admin lock. Everything symmetric
+(AES-256-GCM, scrypt, HKDF-SHA256) keeps its security against a quantum computer at a
+halved key strength that remains out of reach. The one **asymmetric** piece was the old admin
+lock: X25519 (a public key stored in `manager.json` and in any backup exported while it
+existed) lets an attacker with a quantum computer **derive the private key from the stored public
+key**, and through it the MRK and every vault. That is the only lock this applies to. A `GFADMIN-`
+admin key is a random 256-bit secret with no public half, so it is not affected, and nothing in
+this version writes an X25519 lock (`test/unit/no-x25519-writer-invariant.test.js`). An old lock
+still on disk keeps working until replaced or removed.
+
+*What the operator sees.* While a retired lock remains, the toolbar vault indicator shows a
+warning dot (bottom-right; both lock states) with the accessible note "Admin key uses retired
+encryption" and a tooltip to match; its right-click menu leads with that note and a **Review
+admin key…** entry, which opens the vault page in either lock state. On the page, Settings ->
+Master-key management shows the admin key's status ("No admin key.", "Admin key set." or the
+retired-encryption warning), the kebab offers **Create admin key** or **Replace admin key**, and **Remove admin
+key** appears whenever any admin key exists. A locked page shows the warning line too ("Unlock to replace or remove
+it."), with no actions, because Replace and Remove need the vault unlocked. Replace and Remove each re-confirm the master
+password on the secure prompt and refresh every window's indicator and page immediately.
+
+#### Backups made before this version
+
+A backup exported by an earlier version carries the X25519 lock for as long as the file exists, **on the
+same root key**. Replacing the admin key in the live profile does not help those files: they hold a lock
+on the *old* root key, which only a root-key rotation replaces. To retire them:
+
+1. Use **Rotate Everything…** (vault page, Master-key management) to make a new root key.
+2. Export a fresh backup (this version's exports carry no admin lock of any kind).
+3. Delete the older backups.
+
+Backups exported from this version on never contain an admin lock; restoring any backup, old or new,
+writes none into the live profile, so you create a new admin key after a restore.
 
 **Burner / internal exclusion.** Burner jars and the internal `goldfinch://` session are
 never vault-bearing — there is no vault to unlock, fill, or export for them.

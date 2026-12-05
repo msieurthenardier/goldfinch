@@ -27,7 +27,7 @@
 // already-set-up dir.
 //
 // OUTPUT (stdout JSON): see the emit block at the bottom. The transport keys,
-// vault access secrets, admin vault private key, recovery key, and master
+// vault access secrets, admin vault key, recovery key, and master
 // password are returned EXACTLY once — the transport keys and vault access
 // secrets are stored only as hashes / wrapped envelopes, never in plaintext.
 // (This is a TEST fixture builder — emitting the operator's run secrets to
@@ -93,9 +93,12 @@ async function main() {
     process.exit(1);
   }
 
-  // First-run setup mints the MRK + recovery key + admin keypair; returns the
-  // recovery display + admin (vault) private key exactly once (neither persisted).
-  const { recoveryKeyDisplay, adminPrivateKeyB64 } = await store.setup({ masterPassword: MASTER_PASSWORD });
+  // First-run setup mints the MRK + recovery key (no admin lock); returns the recovery display
+  // exactly once (not persisted). The admin vault key is then minted with rotateAdminKey on the
+  // same store (still unlocked from setup), passing the master password it set up with: a
+  // `GFADMIN-...` key, returned once and never persisted.
+  const { recoveryKeyDisplay } = await store.setup({ masterPassword: MASTER_PASSWORD });
+  const { adminKey } = await store.rotateAdminKey({ masterPassword: MASTER_PASSWORD });
 
   // Seed one Login item per vault, all at the fixture origin so fills match.
   store.saveItem('global', {
@@ -158,7 +161,7 @@ async function main() {
     adminTransportKey,
     jarAccessSecrets: { a: mintA.secret, b: mintB.secret },
     jarAccessKeyIds: { a: mintA.keyId, b: mintB.keyId },
-    adminVaultPrivateKeyB64: adminPrivateKeyB64,
+    adminVaultKey: adminKey,
     recoveryKeyDisplay,
     fixtureOrigin: FIXTURE_ORIGIN,
     masterPassword: MASTER_PASSWORD,

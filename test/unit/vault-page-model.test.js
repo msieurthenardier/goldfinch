@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 
 const {
   selectVaultView,
+  adminKeyStatus,
   compromiseCardRows,
   vaultNavEntries,
   restoreDestinationOptions,
@@ -55,13 +56,21 @@ test('flags are strict === true (truthy-but-not-true does not unlock)', () => {
 });
 
 test('malformed / absent payload degrades to not-set-up with no vaults', () => {
-  const empty = { mode: 'not-set-up', vaults: [], adminProvisioned: false, compromiseReport: null, severOffer: null };
+  const empty = {
+    mode: 'not-set-up',
+    vaults: [],
+    adminProvisioned: false,
+    adminLock: 'none',
+    compromiseReport: null,
+    severOffer: null
+  };
   assert.deepEqual(selectVaultView(), empty);
   assert.deepEqual(selectVaultView(null), empty);
   assert.deepEqual(selectVaultView({ setUp: true, unlocked: true }), {
     mode: 'unlocked',
     vaults: [],
     adminProvisioned: false,
+    adminLock: 'none',
     compromiseReport: null,
     severOffer: null
   });
@@ -782,4 +791,83 @@ test('copyDestinationOptions: empty jars + source Global → []; malformed input
   assert.deepEqual(copyDestinationOptions([], {}, { hasVault: false }, 'global'), []);
   assert.doesNotThrow(() => copyDestinationOptions(null, null, null, undefined));
   assert.doesNotThrow(() => copyDestinationOptions('x', 5, 'y', 3));
+});
+
+// ---------------------------------------------------------------------------
+// Mission 25 F1 leg 2: adminLock + adminKeyStatus
+// ---------------------------------------------------------------------------
+
+test('adminLock rides all three views, whitelisted; adminProvisioned derives from it when valid, falls back when absent', () => {
+  for (const lock of ['none', 'retired', 'current', 'both']) {
+    for (const unlocked of [false, true]) {
+      const v = selectVaultView({ setUp: true, unlocked, adminLock: lock, adminProvisioned: false });
+      assert.equal(v.adminLock, lock);
+      assert.equal(v.adminProvisioned, lock !== 'none', 'derived from adminLock, not the payload bit');
+    }
+  }
+  assert.equal(selectVaultView({ setUp: false, adminLock: 'retired' }).adminLock, 'none');
+  assert.equal(selectVaultView({ setUp: false, adminLock: 'retired' }).adminProvisioned, false);
+  // a value outside the four reads as none; the state's own adminProvisioned is the fallback
+  for (const bad of ['RETIRED', '', 7, null, [], {}, 'x']) {
+    const v = selectVaultView({ setUp: true, unlocked: true, adminLock: bad, adminProvisioned: true });
+    assert.equal(v.adminLock, 'none', JSON.stringify(bad));
+    assert.equal(v.adminProvisioned, true, 'absent/invalid adminLock falls back to the payload bit');
+  }
+  assert.equal(selectVaultView({ setUp: true, unlocked: true }).adminProvisioned, false);
+});
+
+test('adminKeyStatus: every state x lock state', () => {
+  const retired =
+    "Your admin key uses encryption that is being retired. Replace it, or remove it if you don't use admin automation.";
+  const expected = {
+    none: { text: 'No admin key.', warn: false, kebabLabel: 'Create admin key', showRemove: false },
+    current: { text: 'Admin key set.', warn: false, kebabLabel: 'Replace admin key', showRemove: true },
+    retired: { text: retired, warn: true, kebabLabel: 'Replace admin key', showRemove: true },
+    both: { text: retired, warn: true, kebabLabel: 'Replace admin key', showRemove: true }
+  };
+  for (const [lock, want] of Object.entries(expected)) {
+    assert.deepEqual(adminKeyStatus(lock, true), want, `unlocked ${lock}`);
+  }
+  const lockedRetired = {
+    text: 'Your admin key uses encryption that is being retired. Unlock to replace or remove it.',
+    warn: true,
+    showRemove: false
+  };
+  assert.deepEqual(adminKeyStatus('retired', false), { ...lockedRetired, kebabLabel: 'Replace admin key' });
+  assert.deepEqual(adminKeyStatus('both', false), { ...lockedRetired, kebabLabel: 'Replace admin key' });
+  for (const lock of ['none', 'current']) {
+    const l = adminKeyStatus(lock, false);
+    assert.equal(l.text, '', `locked ${lock} shows no status line`);
+    assert.equal(l.warn, false);
+    assert.equal(l.showRemove, false);
+  }
+  // out-of-set values read as none; a non-true lock state is locked
+  assert.equal(adminKeyStatus('bogus', true).text, 'No admin key.');
+  assert.equal(adminKeyStatus(undefined, true).showRemove, false);
+  assert.equal(adminKeyStatus('retired', 'yes').showRemove, false);
+});
+
+test('page wiring pin: buildMasterKeySection and the locked branch call adminKeyStatus; Remove goes to requestRemoveAdmin', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { maskComments } = require('../helpers/source-scan');
+  const src = maskComments(fs.readFileSync(path.join(__dirname, '../../src/renderer/pages/vault.js'), 'utf8'));
+  const sectionStart = src.indexOf('function buildMasterKeySection(view)');
+  assert.ok(sectionStart > 0);
+  const sectionBody = src.slice(sectionStart, src.indexOf('\n  }\n', sectionStart));
+  assert.match(sectionBody, /adminKeyStatus\(view\.adminLock, true\)/);
+  assert.match(sectionBody, /adminStatus\.kebabLabel/);
+  assert.match(sectionBody, /adminStatus\.showRemove/);
+  assert.match(sectionBody, /bridge\.requestRemoveAdmin\(\)/);
+  assert.match(sectionBody, /'vault-admin-status warn'/);
+  // the locked branch: right after buildAutoLockSection(unlocked), before the compromise card/entry
+  const auto = src.indexOf('section.appendChild(buildAutoLockSection(unlocked));');
+  const lockedCall = src.indexOf('adminKeyStatus(view.adminLock, false)', auto);
+  const compromise = src.indexOf('buildCompromiseEntry()', auto);
+  assert.ok(
+    auto > 0 && lockedCall > auto && lockedCall < compromise,
+    'locked status line sits between auto-lock and the compromise entry'
+  );
+  // neuter: the pin can fail
+  assert.doesNotMatch(sectionBody.replace('adminKeyStatus(', 'xKeyStatus('), /adminKeyStatus\(view\.adminLock, true\)/);
 });

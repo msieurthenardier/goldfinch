@@ -176,6 +176,11 @@ const VAULT_ROTATE_RECOVERY_CONFIG = { VaultAuthError: true, VaultBusyError: 'bu
 /** @type {VaultSheetErrorConfig} */
 const VAULT_ROTATE_ADMIN_KEY_CONFIG = { VaultAuthError: true, VaultBusyError: 'busy' };
 
+// vaultRemoveAdminKey (main.js, Mission 25 F1 leg 2): same step-up and second wall as Replace, its own
+// named config so the two can never be widened together by accident.
+/** @type {VaultSheetErrorConfig} */
+const VAULT_REMOVE_ADMIN_KEY_CONFIG = { VaultAuthError: true, VaultBusyError: 'busy' };
+
 // vaultChangeMaster (main.js:1900): squawk 0058 — same second-wall reachability
 // (either scrypt derive can hit the busy gate). Own named config, same reason as above.
 /** @type {VaultSheetErrorConfig} */
@@ -212,6 +217,7 @@ module.exports = {
   VAULT_COMPROMISE_ROTATE_CONFIG,
   VAULT_ROTATE_RECOVERY_CONFIG,
   VAULT_ROTATE_ADMIN_KEY_CONFIG,
+  VAULT_REMOVE_ADMIN_KEY_CONFIG,
   VAULT_CHANGE_MASTER_CONFIG,
   VAULT_RECOVER_CONFIG
 };

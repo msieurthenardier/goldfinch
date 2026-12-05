@@ -20,7 +20,7 @@ const js = fs.readFileSync(path.join(ROOT, 'src/renderer/menu-overlay.js'), 'utf
 test('vault-stepup sheet: per-reason copy — busy → rotation-in-progress, state (mint mode) → no-vault, default → per-mode wrong-password', () => {
   assert.match(
     js,
-    /function vaultStepupErrorCopy\(mode, reason\) \{[\s\S]*?if \(reason === 'busy'\) return 'A rotation is already in progress\.';[\s\S]*?if \(reason === 'state' && mode === 'mint'\) \{\s*return 'No vault for this jar yet — save an item into it first, then mint\.';\s*\}[\s\S]*?'Wrong master password\. The recovery key was not rotated\.'[\s\S]*?'Wrong master password\. The admin key was not rotated\.'[\s\S]*?'Wrong master password\. Nothing was minted\.';\s*\}/
+    /function vaultStepupErrorCopy\(mode, reason\) \{[\s\S]*?if \(reason === 'busy'\) return 'A rotation is already in progress\.';[\s\S]*?if \(reason === 'state' && mode === 'mint'\) \{\s*return 'No vault for this jar yet — save an item into it first, then mint\.';\s*\}[\s\S]*?'Wrong master password\. The recovery key was not rotated\.'[\s\S]*?'Wrong master password\. No admin key was made\.'[\s\S]*?'Wrong master password\. The admin key was not removed\.'[\s\S]*?'Wrong master password\. Nothing was minted\.';\s*\}/
   );
   // submitVaultStepup renders through the mapper with the forwarded reason.
   assert.match(js, /vaultStepup\.error\.textContent = vaultStepupErrorCopy\(mode, res && res\.reason\);/);

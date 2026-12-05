@@ -29,22 +29,21 @@ const JARS_SECTION_CONTROLLER_JS = fs.readFileSync(
   'utf8'
 );
 
-test('adminPrivateKeyB64 in main.js/register-overlay-ipc.js: only the from-scratch/rotate-admin provision path, no live adopt send/reply', () => {
+test('the rotate result `adminKey` in main.js/register-overlay-ipc.js: only the from-scratch/rotate-admin provision path, no live adopt send/reply', () => {
   // Every hit must sit within a small window of one of the provision-path markers — a bare
   // per-line match is too strict (a destructuring return two lines below its own derive call
   // carries no marker on its own line).
   const combinedLines = (MAIN_JS + '\n' + OVERLAY_IPC_JS).split('\n');
-  const hitIndices = combinedLines.reduce(
-    (acc, line, i) => (line.includes('adminPrivateKeyB64') ? [...acc, i] : acc),
-    []
-  );
+  // `adminKey` is a common token (automation keys use it elsewhere), so match the rotate result only.
+  const ROTATE_RESULT = /res\.adminKey|\{ ok: true, adminKey\b|\{ adminKey \} = await/;
+  const hitIndices = combinedLines.reduce((acc, line, i) => (ROTATE_RESULT.test(line) ? [...acc, i] : acc), []);
   assert.ok(hitIndices.length > 0, 'sanity: the provision path still references it');
   const MARKER = /rotateAdminKey|vaultSetup|adminkey-show|recoveryKeyDisplay|deferred to F4/i;
   for (const i of hitIndices) {
     const line = combinedLines[i].trim();
     if (line.startsWith('//') || line.startsWith('*')) continue; // a historical/explanatory comment.
     const window = combinedLines.slice(Math.max(0, i - 3), i + 1).join('\n');
-    assert.ok(MARKER.test(window), `unexpected adminPrivateKeyB64 reference outside the provision path: ${line}`);
+    assert.ok(MARKER.test(window), `unexpected rotate-result adminKey reference outside the provision path: ${line}`);
   }
 });
 

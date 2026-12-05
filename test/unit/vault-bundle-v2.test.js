@@ -78,7 +78,7 @@ async function makeSourceProfile() {
 // exportProfile — shape, byte-scan, carried-vaults contract
 // ---------------------------------------------------------------------------
 
-test('exportProfile(): v2 bundle carries global + every ON-DISK jar vault (lazy jar absent), admin pair when provisioned, ciphertext-only', async () => {
+test('exportProfile(): v2 bundle carries global + every ON-DISK jar vault (lazy jar absent), NO admin lock, ciphertext-only', async () => {
   const src = await makeSourceProfile();
   try {
     const { bundle, carried } = src.store.exportProfile();
@@ -88,8 +88,9 @@ test('exportProfile(): v2 bundle carries global + every ON-DISK jar vault (lazy 
     assert.equal(bundle.version, 2);
     assert.equal(bundle.managerVersion, 1);
     assert.deepEqual(bundle.kdf, FAST_SCRYPT);
-    assert.equal(typeof bundle.adminPublicKeyB64, 'string', 'admin pair rides — setup() provisions it');
-    for (const slot of ['master', 'recovery', 'admin']) {
+    assert.equal('adminPublicKeyB64' in bundle, false, 'no admin lock rides in any backup');
+    assert.deepEqual(Object.keys(bundle.mrk).sort(), ['master', 'recovery']);
+    for (const slot of ['master', 'recovery']) {
       assert.ok(bundle.mrk[slot] && typeof bundle.mrk[slot].ct === 'string', `mrk.${slot} present`);
     }
 
@@ -185,7 +186,7 @@ test('exportProfile(): a NO-admin profile omits both admin fields', async () => 
     // suite (v1/v2 no-admin fixture construction lives in vault-manager-v2.test.js) —
     // it removes the admin provision as part of its rewrite (M18 F2 Leg 3 / DD1).
     const rotated = await store.compromiseRotate({ oldMasterPassword: MASTER, newMasterPassword: 'a brand new one' });
-    assert.equal(rotated.revoked.admin, true);
+    assert.equal(rotated.revoked.admin, false, 'a plain setup() profile has no admin lock to revoke');
     const { bundle } = store.exportProfile();
     assert.equal('admin' in bundle.mrk, false, 'no admin seal in a no-admin bundle');
     assert.equal('adminPublicKeyB64' in bundle, false, 'no admin pubkey in a no-admin bundle');
@@ -495,7 +496,7 @@ test('adversarial replay: post fresh-adopt via restoreProfile, the DONOR recover
         (e) => e instanceof vc.VaultAuthError,
         'the donor recovery key is dead after adopt'
       );
-      const dummyAdmin = vc.generateAdminKeypair().privateKeyB64;
+      const dummyAdmin = vc.generateAdminSecret().display;
       assert.throws(
         () => fresh.unlockWithAdmin(dummyAdmin),
         (e) => e instanceof vs.VaultStateError && e.message === 'no admin key provisioned'

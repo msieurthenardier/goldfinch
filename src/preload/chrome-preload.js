@@ -431,9 +431,11 @@ contextBridge.exposeInMainWorld('goldfinch', {
   onVaultRequestCompromise: (cb) => ipcRenderer.on('vault-request-compromise', () => cb()),
   // Admin-key provision/rotate cross-renderer triggers (M12 F4 Leg 3 admin-key-provision, DD4).
   // onVaultRequestRotateAdmin is a BARE trigger (no secret) → the chrome opens the vault-stepup
-  // sheet in mode 'rotate-admin'. onVaultAdminKeyShow carries the NEW { adminPrivateKey } (main →
+  // sheet in mode 'rotate-admin'. onVaultAdminKeyShow carries the NEW { adminKey } (main →
   // chrome → sheet) for the read-only, dismiss-disabled adminkey-show sheet.
   onVaultRequestRotateAdmin: (cb) => ipcRenderer.on('vault-request-rotate-admin', () => cb()),
+  // Remove admin key (Mission 25 F1 leg 2): a bare trigger → vault-stepup sheet in mode 'remove-admin'.
+  onVaultRequestRemoveAdmin: (cb) => ipcRenderer.on('vault-request-remove-admin', () => cb()),
   onVaultAdminKeyShow: (cb) => ipcRenderer.on('vault-adminkey-show', (_e, d) => cb(d)),
   // Vault lock-state (M12 F2 Leg 2 chrome-unlock, DD10): the toolbar lock
   // indicator subscribes to every transition push, then fetches the initial

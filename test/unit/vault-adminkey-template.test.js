@@ -91,3 +91,24 @@ test('scrub() empties the admin key display node (never retained past the displa
   card.scrub();
   assert.equal(card.keyValue.textContent, '', 'scrub() clears the admin key from the DOM');
 });
+
+// Mission 25 F1 leg 2 (AC10): the lede names the new key format and keeps the invalidation sentence.
+test('the lede says the key begins with GFADMIN- and keeps "any previous admin key no longer works."', () => {
+  const document = createDocument();
+  const card = buildVaultAdminKeyCard(document);
+  const lede = card.card.children.find((c) => c.className === 'vault-adminkey-lede');
+  assert.ok(lede);
+  assert.match(lede.textContent, /GFADMIN-/);
+  assert.match(lede.textContent, /any previous admin key no longer works\./);
+  assert.doesNotMatch(lede.textContent, /private key/i);
+});
+
+test('the key display wraps a 70-character key (overflow-wrap: anywhere) instead of scrolling or clipping', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const css = fs.readFileSync(path.join(__dirname, '../../src/renderer/menu-overlay.css'), 'utf8');
+  const m = /\.vault-adminkey-secret\s*\{([^}]*)\}/.exec(css);
+  assert.ok(m);
+  assert.match(m[1], /overflow-wrap:\s*anywhere/);
+  assert.doesNotMatch(m[1], /white-space:\s*nowrap/);
+});

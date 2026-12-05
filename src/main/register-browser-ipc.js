@@ -616,6 +616,11 @@ function registerBrowserIpc({
     chromeForTab(event.sender.id)?.send('vault-request-rotate-admin');
     return { ok: true };
   });
+  // Mission 25 F1 leg 2: Remove admin key — the same bare trigger shape, mode 'remove-admin'.
+  registerInternalHandler(ipcMain, 'internal-vault-request-remove-admin', (event) => {
+    chromeForTab(event.sender.id)?.send('vault-request-remove-admin');
+    return { ok: true };
+  });
   registerInternalHandler(ipcMain, 'internal-vault-request-change-master', (event) => {
     chromeForTab(event.sender.id)?.send('vault-request-change-master');
     return { ok: true };

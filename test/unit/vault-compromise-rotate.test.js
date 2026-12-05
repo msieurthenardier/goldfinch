@@ -124,7 +124,7 @@ async function until(cond, label, ms = 5000) {
 // ---------------------------------------------------------------------------
 
 /**
- * The full-sever fixture: a provisioned-admin v1 profile (setup still writes
+ * The full-sever fixture: an admin-key-minted v1 profile (setup still writes
  * v1) with the global vault + 2 jar vaults, items in each, and a minted access
  * key on `work`. Captures EVERY pre-rotation credential/material the sever
  * must invalidate: recovery display, admin private key, access-key secret, raw
@@ -132,7 +132,8 @@ async function until(cond, label, ms = 5000) {
  */
 async function severFixture(dir, overrides = {}) {
   const store = makeStore(dir, overrides);
-  const { recoveryKeyDisplay, adminPrivateKeyB64 } = await store.setup({ masterPassword: OLD_MASTER });
+  const { recoveryKeyDisplay } = await store.setup({ masterPassword: OLD_MASTER });
+  const { adminKey } = await store.rotateAdminKey({ masterPassword: OLD_MASTER });
   store.saveItem('global', loginItem({ id: 'g1', title: 'G-ITEM' }));
   store.saveItem('work', loginItem({ id: 'w1', title: 'W-ITEM' }));
   store.saveItem('personal', loginItem({ id: 'p1', title: 'P-ITEM' }));
@@ -141,7 +142,7 @@ async function severFixture(dir, overrides = {}) {
     store,
     vdir: vaultsDir(dir),
     oldRecovery: recoveryKeyDisplay,
-    oldAdminPriv: adminPrivateKeyB64,
+    oldAdminPriv: adminKey,
     oldAccessSecret: accessSecret,
     oldMrkBytes: Buffer.from(store.mrk),
     oldWorkKeyBytes: Buffer.from(store.vaultKeys.get('work')),
@@ -215,7 +216,7 @@ test('FULL SEVER: every captured old credential/material fails, new credentials 
     assert.equal(typeof out.recoveryKey, 'string');
     assert.ok(out.recoveryKey.length > 0, 'a one-time recovery display is returned');
     assert.notEqual(out.recoveryKey, fx.oldRecovery, 'the recovery key is freshly minted');
-    assert.equal(out.revoked.admin, true, 'the v1 fixture carried the admin pair — reported revoked');
+    assert.equal(out.revoked.admin, true, 'the fixture carried an admin lock — reported revoked');
     assert.deepEqual(out.revoked.vaultIds, ['work'], 'exactly the vaults that carried access envelopes');
 
     // ---- the profile ends UNLOCKED and items round-trip IDENTICAL live ----
@@ -312,14 +313,17 @@ test('FULL SEVER: every captured old credential/material fails, new credentials 
 // AC4 — report correctness
 // ---------------------------------------------------------------------------
 
-test('report: no access envelopes anywhere → revoked.vaultIds is empty (admin still reported)', async () => {
+test('report: no access envelopes and no admin lock → revoked is { admin: false, vaultIds: [] }; a minted admin key is reported', async () => {
   const dir = tmpDir();
   try {
     const store = makeStore(dir);
     await store.setup({ masterPassword: OLD_MASTER });
     store.saveItem('work', loginItem({ id: 'w1' }));
     const out = await rotateMaster(store);
-    assert.deepEqual(out.revoked, { admin: true, vaultIds: [] }, 'no vault carried an access envelope');
+    assert.deepEqual(out.revoked, { admin: false, vaultIds: [] }, 'setup mints no admin lock; nothing to revoke');
+    await store.rotateAdminKey({ masterPassword: NEW_MASTER });
+    const out2 = await rotateMaster(store, { oldMaster: NEW_MASTER, newMaster: OLD_MASTER });
+    assert.deepEqual(out2.revoked, { admin: true, vaultIds: [] }, 'a current-state admin key is reported revoked');
   } finally {
     rm(dir);
   }
@@ -631,7 +635,7 @@ test('minimal profile: rotation with ZERO jar vaults (global only) succeeds', as
     const store = makeStore(dir, { listJars: () => [] });
     await store.setup({ masterPassword: OLD_MASTER });
     const out = await rotateMaster(store);
-    assert.deepEqual(out.revoked, { admin: true, vaultIds: [] });
+    assert.deepEqual(out.revoked, { admin: false, vaultIds: [] });
     assert.deepEqual(fs.readdirSync(vaultsDir(dir)).sort(), ['global.gfvault', 'manager.json']);
     const s = makeStore(dir, { listJars: () => [] });
     await s.unlock(NEW_MASTER);

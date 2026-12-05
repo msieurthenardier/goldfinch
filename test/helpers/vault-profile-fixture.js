@@ -94,7 +94,9 @@ const identityItem = (tag) => ({
  */
 async function makeProfile({ v1 = {}, v2 = {}, extra = {}, dir = tmpDir() } = {}) {
   const store = makeStore(dir, extra);
-  const { recoveryKeyDisplay, adminPrivateKeyB64 } = await store.setup({ masterPassword: MASTER });
+  const { recoveryKeyDisplay } = await store.setup({ masterPassword: MASTER });
+  // setup() mints no admin lock; these suites want an admin key to open every vault with.
+  const { adminKey } = await store.rotateAdminKey({ masterPassword: MASTER });
   const v1Keys = {};
   for (const [id, spec] of Object.entries(v1)) {
     const built = oracle.buildDoc({
@@ -114,7 +116,7 @@ async function makeProfile({ v1 = {}, v2 = {}, extra = {}, dir = tmpDir() } = {}
   // hold them. Dropping the key cache is what the re-unlock was for (the oracle just overwrote files whose keys
   // `setup`/`saveItem` may have cached).
   store.vaultKeys = new Map();
-  return { dir, store, admin: adminPrivateKeyB64, recovery: recoveryKeyDisplay, v1Keys };
+  return { dir, store, admin: adminKey, recovery: recoveryKeyDisplay, v1Keys };
 }
 
 /** Decrypt a file with the oracle at the version it states, bound to `slotId`. */

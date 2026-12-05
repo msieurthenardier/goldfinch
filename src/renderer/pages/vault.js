@@ -2,6 +2,7 @@
 // specifiers intentionally describe serving paths rather than disk paths.
 import {
   selectVaultView,
+  adminKeyStatus,
   compromiseCardRows,
   vaultNavEntries,
   itemMatchesFilter,
@@ -787,7 +788,7 @@ function init() {
    * compromise completion card renders in BOTH states when a report is held (R8). The DD7
    * sever offer card (HAT fix 9) sits at the TOP of Settings, above Auto-lock, as an info panel.
    * Carries the reserved section id `vault-settings` (the nav's top entry jumps here).
-   * @param {{ mode: string, vaults: Array<{ vaultId: string, label: string }>, adminProvisioned: boolean, compromiseReport: ({ admin: boolean, vaultIds: string[] } | null), severOffer: ({ route: 'change-master' | 'recover' } | null) }} view
+   * @param {{ mode: string, vaults: Array<{ vaultId: string, label: string }>, adminProvisioned: boolean, adminLock?: 'none' | 'retired' | 'current' | 'both', compromiseReport: ({ admin: boolean, vaultIds: string[] } | null), severOffer: ({ route: 'change-master' | 'recover' } | null) }} view
    * @returns {HTMLElement}
    */
   function buildSettingsSection(view) {
@@ -810,6 +811,13 @@ function init() {
     // "Lock now" now lives INLINE beside the auto-lock dropdown (unlocked only — locking
     // is global and needs an unlocked manager), so the old top-of-Settings actions row is gone.
     section.appendChild(buildAutoLockSection(unlocked));
+
+    // Mission 25 F1 leg 2: a locked page in a retired-lock state still says why the indicator warns
+    // (no actions: Replace and Remove need the vault unlocked).
+    if (!unlocked) {
+      const lockedAdmin = adminKeyStatus(view.adminLock, false);
+      if (lockedAdmin.text) section.appendChild(el('p', 'vault-admin-status warn', lockedAdmin.text));
+    }
 
     if (unlocked) {
       // Import / Export — two buttons, each opening a page-level modal that selects the vault +
@@ -1054,10 +1062,13 @@ function init() {
    * additive `adminProvisioned` vault-state bit (flight DD1 — a compromise rotation
    * removes the admin provision; the same existing action doubles as the from-scratch
    * provision), and the compromise-mode entry row (R2) sits at the section's bottom.
-   * @param {{ adminProvisioned: boolean }} view
+   * Mission 25 F1 leg 2: a status line (`adminKeyStatus`) names the admin key's state, the kebab's
+   * admin item reads Create / Replace, and Remove admin key appears in every state but none.
+   * @param {{ adminProvisioned: boolean, adminLock?: 'none' | 'retired' | 'current' | 'both' }} view
    * @returns {HTMLElement}
    */
   function buildMasterKeySection(view) {
+    const adminStatus = adminKeyStatus(view.adminLock, true);
     const section = el('div', 'vault-subsection vault-masterkey-section');
     // The three operator-secret actions are folded into a kebab beside the heading to cut
     // page noise (operator, M12 F5 HAT) — each still routes page → main → chrome sheet; the
@@ -1067,40 +1078,44 @@ function init() {
     // sheet (mode 'rotate-admin'), which provisions from scratch or rotates + invalidates the prior key.
     const head = el('div', 'vault-subsection-head');
     head.appendChild(el('h3', 'vault-subsection-title', 'Master-key management'));
-    head.appendChild(
-      buildKebabMenu({
-        ariaLabel: 'Master-key actions',
-        items: [
-          {
-            label: 'Change master password',
-            onSelect: () => {
-              Promise.resolve(bridge.requestChangeMaster()).catch(() => {});
-            }
-          },
-          {
-            label: 'Rotate recovery key',
-            onSelect: () => {
-              Promise.resolve(bridge.requestRotateRecovery()).catch(() => {});
-            }
-          },
-          {
-            // Relabeled state, existing action (flight DD1): unprovisioned (fresh
-            // profile pre-provision, or post-compromise-rotation) reads as the
-            // from-scratch provision; provisioned keeps the dual wording.
-            label: view.adminProvisioned ? 'Provision / rotate admin key' : 'Provision admin key',
-            onSelect: () => {
-              Promise.resolve(bridge.requestRotateAdmin()).catch(() => {});
-            }
-          }
-        ]
-      })
-    );
+    /** @type {Array<{ label: string, onSelect: () => void }>} */
+    const kebabItems = [
+      {
+        label: 'Change master password',
+        onSelect: () => {
+          Promise.resolve(bridge.requestChangeMaster()).catch(() => {});
+        }
+      },
+      {
+        label: 'Rotate recovery key',
+        onSelect: () => {
+          Promise.resolve(bridge.requestRotateRecovery()).catch(() => {});
+        }
+      },
+      {
+        // Create (state none) or Replace; the same existing action either way.
+        label: adminStatus.kebabLabel,
+        onSelect: () => {
+          Promise.resolve(bridge.requestRotateAdmin()).catch(() => {});
+        }
+      }
+    ];
+    if (adminStatus.showRemove) {
+      kebabItems.push({
+        label: 'Remove admin key',
+        onSelect: () => {
+          Promise.resolve(bridge.requestRemoveAdmin()).catch(() => {});
+        }
+      });
+    }
+    head.appendChild(buildKebabMenu({ ariaLabel: 'Master-key actions', items: kebabItems }));
     section.appendChild(head);
+    section.appendChild(el('p', adminStatus.warn ? 'vault-admin-status warn' : 'vault-admin-status', adminStatus.text));
     section.appendChild(
       el(
         'p',
         'vault-lede',
-        'Change your master password, or rotate your recovery or admin key. You’ll confirm on a secure prompt — nothing secret is typed on this page.'
+        'Change your master password, rotate your recovery key, or manage your admin key. You’ll confirm on a secure prompt — nothing secret is typed on this page.'
       )
     );
     // The compromise-mode entry (R2): the ruled single visible affordance, at the

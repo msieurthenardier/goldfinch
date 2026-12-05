@@ -20,7 +20,8 @@
  * @typedef {{ vaultId: string, label: string, count?: number }} VaultRow
  * @typedef {{ admin: boolean, vaultIds: string[] }} CompromiseReport
  * @typedef {{ route: 'change-master' | 'recover' }} SeverOffer
- * @typedef {{ mode: 'not-set-up' | 'locked' | 'unlocked', vaults: VaultRow[], adminProvisioned: boolean, compromiseReport: CompromiseReport | null, severOffer: SeverOffer | null }} VaultView
+ * @typedef {'none' | 'retired' | 'current' | 'both'} AdminLock
+ * @typedef {{ mode: 'not-set-up' | 'locked' | 'unlocked', vaults: VaultRow[], adminProvisioned: boolean, adminLock: AdminLock, compromiseReport: CompromiseReport | null, severOffer: SeverOffer | null }} VaultView
  * @typedef {{ id: string, kind: 'global' | 'jar', label: string, count?: number, color?: string|null }} VaultChildEntry
  * @typedef {(
  *   { id: string, kind: 'settings', label: string } |
@@ -59,7 +60,7 @@ const VAULTS_ID = 'vaults';
  * flips live with lock state; the edge case: "Sever card while locked: card persists,
  * route flips to recover"), and is dropped for 'not-set-up' alongside the report.
  *
- * @param {{ setUp?: unknown, unlocked?: unknown, vaults?: unknown, adminProvisioned?: unknown, compromiseReport?: unknown, severOffer?: unknown }} [state]
+ * @param {{ setUp?: unknown, unlocked?: unknown, vaults?: unknown, adminProvisioned?: unknown, adminLock?: unknown, compromiseReport?: unknown, severOffer?: unknown }} [state]
  * @returns {VaultView}
  */
 function selectVaultView(state) {
@@ -78,7 +79,14 @@ function selectVaultView(state) {
     });
   }
 
-  const adminProvisioned = s.adminProvisioned === true;
+  // Mission 25 F1 leg 2: the four-state admin lock (whitelisted; anything else reads 'none'). When the
+  // payload carries a valid one, `adminProvisioned` is derived from it so the two cannot drift; an
+  // absent/invalid `adminLock` (older fakes) falls back to the state's own `adminProvisioned`.
+  const rawLock = s.adminLock;
+  const lockValid = rawLock === 'none' || rawLock === 'retired' || rawLock === 'current' || rawLock === 'both';
+  /** @type {AdminLock} */
+  const adminLock = lockValid ? /** @type {AdminLock} */ (rawLock) : 'none';
+  const adminProvisioned = lockValid ? adminLock !== 'none' : s.adminProvisioned === true;
   /** @type {CompromiseReport | null} */
   let compromiseReport = null;
   const rawReport = s.compromiseReport;
@@ -99,10 +107,59 @@ function selectVaultView(state) {
   }
 
   if (!setUp) {
-    return { mode: 'not-set-up', vaults: [], adminProvisioned: false, compromiseReport: null, severOffer: null };
+    return {
+      mode: 'not-set-up',
+      vaults: [],
+      adminProvisioned: false,
+      adminLock: 'none',
+      compromiseReport: null,
+      severOffer: null
+    };
   }
-  if (!unlocked) return { mode: 'locked', vaults, adminProvisioned, compromiseReport, severOffer };
-  return { mode: 'unlocked', vaults, adminProvisioned, compromiseReport, severOffer };
+  if (!unlocked) return { mode: 'locked', vaults, adminProvisioned, adminLock, compromiseReport, severOffer };
+  return { mode: 'unlocked', vaults, adminProvisioned, adminLock, compromiseReport, severOffer };
+}
+
+/**
+ * The vault page's admin-key status wording and actions (Mission 25 F1 leg 2), from the four-state
+ * admin lock and the lock state. Pure.
+ *  - `text`: the status line ('' when there is nothing to say: the locked page in states none/current).
+ *  - `warn`: the retired-lock warning styling.
+ *  - `kebabLabel`: the Master-key kebab's admin item ('Create admin key' in state none).
+ *  - `showRemove`: whether the kebab offers Remove admin key (every state but none; unlocked only).
+ * A value outside the four reads as 'none'.
+ * @param {unknown} adminLock
+ * @param {unknown} unlocked
+ * @returns {{ text: string, warn: boolean, kebabLabel: string, showRemove: boolean }}
+ */
+function adminKeyStatus(adminLock, unlocked) {
+  const lock = adminLock === 'retired' || adminLock === 'current' || adminLock === 'both' ? adminLock : 'none';
+  const isUnlocked = unlocked === true;
+  const retired = lock === 'retired' || lock === 'both';
+  const kebabLabel = lock === 'none' ? 'Create admin key' : 'Replace admin key';
+  if (!isUnlocked) {
+    // Locked: only the retired states say anything, and no actions are offered (they need an unlocked vault).
+    return {
+      text: retired ? 'Your admin key uses encryption that is being retired. Unlock to replace or remove it.' : '',
+      warn: retired,
+      kebabLabel,
+      showRemove: false
+    };
+  }
+  if (retired) {
+    return {
+      text: "Your admin key uses encryption that is being retired. Replace it, or remove it if you don't use admin automation.",
+      warn: true,
+      kebabLabel,
+      showRemove: true
+    };
+  }
+  return {
+    text: lock === 'current' ? 'Admin key set.' : 'No admin key.',
+    warn: false,
+    kebabLabel,
+    showRemove: lock !== 'none'
+  };
 }
 
 /**
@@ -543,6 +600,7 @@ function filterStatusText(count, active) {
 
 export {
   selectVaultView,
+  adminKeyStatus,
   compromiseCardRows,
   vaultNavEntries,
   restoreDestinationOptions,

@@ -358,6 +358,8 @@ test('browser registrar preserves channel inventory and owner-routed media forwa
       // M12 F4 Leg 3 (admin-key-provision): the cross-renderer rotate-admin trigger (bare, no secret),
       // registered immediately after rotate-recovery.
       'internal-vault-request-rotate-admin',
+      // Mission 25 F1 leg 2: the remove-admin trigger, registered right after rotate-admin.
+      'internal-vault-request-remove-admin',
       'internal-vault-request-change-master',
       'internal-vault-request-recover',
       // M18 F2 L4 (compromise-mode rotation): the bare compromise trigger, registered

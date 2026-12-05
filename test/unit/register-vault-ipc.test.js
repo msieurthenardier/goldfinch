@@ -51,13 +51,14 @@ function vaultEvent() {
 }
 
 // Fake store: isSetUp/isUnlocked + a listItemsMeta that yields `counts[vaultId]`
-// metadata rows (for the isUnlocked-guarded count path). `adminKey` (M18 F2 L4)
-// backs adminPublicKey() — null models the unprovisioned/revoked state.
-function makeStore({ setUp = true, unlocked = false, counts = {}, adminKey = null } = {}) {
+// metadata rows (for the isUnlocked-guarded count path). `adminLock` backs
+// adminLockState() ('none' | 'retired' | 'current' | 'both') — 'none' models the
+// unprovisioned/revoked state.
+function makeStore({ setUp = true, unlocked = false, counts = {}, adminLock = 'none' } = {}) {
   return {
     isSetUp: () => setUp,
     isUnlocked: () => unlocked,
-    adminPublicKey: () => adminKey,
+    adminLockState: () => adminLock,
     listItemsMeta: (vaultId) => Array.from({ length: counts[vaultId] || 0 }, (_v, i) => ({ id: `${vaultId}-${i}` }))
   };
 }
@@ -255,28 +256,51 @@ test('internal-vault-state carries LABELS ONLY — no secret, no counts (grep AC
 // the compromise-report dismiss channel.
 // ---------------------------------------------------------------------------
 
-test('internal-vault-state: adminProvisioned derives from adminPublicKey() — true when provisioned, false when absent, false pre-setup', () => {
+test('internal-vault-state: adminProvisioned derives from adminLockState() — true in every state but none, false pre-setup', () => {
+  for (const adminLock of ['retired', 'current', 'both']) {
+    assert.equal(
+      wire({ store: makeStore({ adminLock }) }).invoke('internal-vault-state', vaultEvent()).adminProvisioned,
+      true,
+      `state ${adminLock} reads provisioned (a current-state lock has no public key)`
+    );
+  }
   assert.equal(
-    wire({ store: makeStore({ adminKey: 'BASE64-SPKI' }) }).invoke('internal-vault-state', vaultEvent())
+    wire({ store: makeStore({ adminLock: 'none' }) }).invoke('internal-vault-state', vaultEvent()).adminProvisioned,
+    false,
+    'a no-admin manager (e.g. post-compromise-rotation) reports unprovisioned'
+  );
+  assert.equal(
+    wire({ store: makeStore({ setUp: false, adminLock: 'current' }) }).invoke('internal-vault-state', vaultEvent())
       .adminProvisioned,
-    true
-  );
-  assert.equal(
-    wire({ store: makeStore({ adminKey: null }) }).invoke('internal-vault-state', vaultEvent()).adminProvisioned,
     false,
-    'a v2 no-admin manager (e.g. post-compromise-rotation) reports unprovisioned'
-  );
-  assert.equal(
-    wire({ store: makeStore({ setUp: false }) }).invoke('internal-vault-state', vaultEvent()).adminProvisioned,
-    false,
-    'pre-setup reports false without touching adminPublicKey'
+    'pre-setup reports false without touching adminLockState'
   );
 });
 
-test('internal-vault-state: a throwing adminPublicKey degrades to false — the state read stays non-throwing', () => {
+test('internal-vault-state: adminLock carries the four-state value; none when not set up or when the read throws', () => {
+  for (const adminLock of ['none', 'retired', 'current', 'both']) {
+    const st = wire({ store: makeStore({ adminLock }) }).invoke('internal-vault-state', vaultEvent());
+    assert.equal(st.adminLock, adminLock);
+    assert.equal(st.adminProvisioned, adminLock !== 'none');
+  }
+  assert.equal(
+    wire({ store: makeStore({ setUp: false, adminLock: 'both' }) }).invoke('internal-vault-state', vaultEvent())
+      .adminLock,
+    'none'
+  );
+  const throwing = {
+    ...makeStore(),
+    adminLockState: () => {
+      throw new Error('corrupt manager');
+    }
+  };
+  assert.equal(wire({ store: throwing }).invoke('internal-vault-state', vaultEvent()).adminLock, 'none');
+});
+
+test('internal-vault-state: a throwing adminLockState degrades to false — the state read stays non-throwing', () => {
   const store = {
     ...makeStore(),
-    adminPublicKey: () => {
+    adminLockState: () => {
       throw new Error('corrupt manager');
     }
   };
@@ -697,9 +721,10 @@ test('internal-vault-export builds a ciphertext-only bundle from the store and h
     const bundle = saved[0];
     assert.equal(bundle.format, 'gfvault-bundle');
     assert.equal(bundle.sourceVaultId, 'global');
-    for (const slot of ['master', 'recovery', 'admin']) {
+    for (const slot of ['master', 'recovery']) {
       assert.equal(typeof bundle.mrk[slot].ct, 'string');
     }
+    assert.deepEqual(Object.keys(bundle.mrk).sort(), ['master', 'recovery'], 'no admin lock rides in a backup');
     // No plaintext password crosses to the delegate.
     assert.equal(JSON.stringify(bundle).includes('hunter2'), false);
   } finally {

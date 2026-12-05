@@ -72,7 +72,7 @@ test('rotate-admin: valid step-up → { ok:true }; Buffer hand-off; array zeroed
     captured.buffer = buf;
     captured.isBuffer = Buffer.isBuffer(buf);
     captured.bytes = Buffer.from(buf).toString('utf8');
-    return { ok: true, adminPrivateKeyB64: 'NEW-ADMIN-PRIVATE-KEY-B64' };
+    return { ok: true, adminKey: 'GFADMIN-NEW-ADMIN-KEY' };
   };
   const { ipcMain, sheetSender, closeCalls, chromeSends } = baseHarness({ vaultRotateAdminKey }, 'vault-stepup');
   const handler = ipcMain.handlers.get('menu-overlay:vault-rotate-admin');
@@ -92,7 +92,7 @@ test('rotate-admin: valid step-up → { ok:true }; Buffer hand-off; array zeroed
     'incoming Uint8Array zeroized in finally'
   );
   assert.deepEqual(closeCalls, [['activated', 7]]);
-  assert.deepEqual(chromeSends, [['vault-adminkey-show', { adminPrivateKey: 'NEW-ADMIN-PRIVATE-KEY-B64' }]]);
+  assert.deepEqual(chromeSends, [['vault-adminkey-show', { adminKey: 'GFADMIN-NEW-ADMIN-KEY' }]]);
 });
 
 test('rotate-admin: WRONG master → { ok:false }: no adminkey-show, sheet not closed; array still zeroed', async () => {
@@ -136,7 +136,7 @@ test('rotate-admin: wrong sender / stale token / non-Uint8Array → { ok:false }
   let called = 0;
   const vaultRotateAdminKey = async () => {
     called += 1;
-    return { ok: true, adminPrivateKeyB64: 'x' };
+    return { ok: true, adminKey: 'x' };
   };
   const { ipcMain, sheetSender } = baseHarness({ vaultRotateAdminKey }, 'vault-stepup');
   const handler = ipcMain.handlers.get('menu-overlay:vault-rotate-admin');
@@ -147,4 +147,146 @@ test('rotate-admin: wrong sender / stale token / non-Uint8Array → { ok:false }
   assert.deepEqual(await handler({ sender: sheetSender }, { token: 6, secret: new Uint8Array([1]) }), { ok: false });
   assert.deepEqual(await handler({ sender: sheetSender }, { token: 7, secret: 'string' }), { ok: false });
   assert.equal(called, 0);
+});
+
+// ---------------------------------------------------------------------------
+// Mission 25 F1 leg 2 (AC2/AC9): the lock-state broadcast after every admin write, and the
+// REMOVE channel. Driven through the real gate (makeTestGate) and the registered handler.
+// ---------------------------------------------------------------------------
+
+function ordered(extra) {
+  const events = [];
+  const h = baseHarness(
+    {
+      broadcastVaultLockState: () => events.push('broadcast'),
+      ...extra
+    },
+    'vault-stepup'
+  );
+  // Observe the close order against the broadcast.
+  const origPush = h.closeCalls.push.bind(h.closeCalls);
+  h.closeCalls.push = (...a) => {
+    events.push('close');
+    return origPush(...a);
+  };
+  return { ...h, events };
+}
+
+test('rotate-admin: success broadcasts the lock state exactly once, after the write and before the sheet closes; a wrong password does not', async () => {
+  const ok = ordered({ vaultRotateAdminKey: async () => ({ ok: true, adminKey: 'GFADMIN-K' }) });
+  const res = await ok.ipcMain.handlers.get('menu-overlay:vault-rotate-admin')(
+    { sender: ok.sheetSender },
+    { token: 7, secret: new TextEncoder().encode('pw') }
+  );
+  assert.deepEqual(res, { ok: true });
+  assert.deepEqual(ok.events, ['broadcast', 'close']);
+
+  const bad = ordered({ vaultRotateAdminKey: async () => ({ ok: false }) });
+  await bad.ipcMain.handlers.get('menu-overlay:vault-rotate-admin')(
+    { sender: bad.sheetSender },
+    { token: 7, secret: new TextEncoder().encode('pw') }
+  );
+  assert.deepEqual(bad.events, []);
+
+  const busy = ordered({ vaultRotateAdminKey: async () => ({ ok: false, reason: 'busy' }) });
+  await busy.ipcMain.handlers.get('menu-overlay:vault-rotate-admin')(
+    { sender: busy.sheetSender },
+    { token: 7, secret: new TextEncoder().encode('pw') }
+  );
+  assert.deepEqual(busy.events, [], 'a refusal (the re-key gate) broadcasts nothing');
+});
+
+test('remove-admin is GATED on the vaultRemoveAdminKey injection', () => {
+  const { ipcMain } = baseHarness({}, 'vault-stepup');
+  assert.equal(ipcMain.handlers.has('menu-overlay:vault-remove-admin'), false);
+});
+
+test('remove-admin: valid step-up → { ok:true }, Buffer hand-off, dual zeroize, one broadcast then close, NO key display', async () => {
+  const captured = {};
+  const h = ordered({
+    vaultRemoveAdminKey: async (buf) => {
+      captured.isBuffer = Buffer.isBuffer(buf);
+      captured.bytes = Buffer.from(buf).toString('utf8');
+      captured.buffer = buf;
+      return { ok: true };
+    }
+  });
+  const secret = new TextEncoder().encode('correct-master');
+  const res = await h.ipcMain.handlers.get('menu-overlay:vault-remove-admin')(
+    { sender: h.sheetSender },
+    { token: 7, secret }
+  );
+  assert.deepEqual(res, { ok: true });
+  assert.equal(captured.isBuffer, true);
+  assert.equal(captured.bytes, 'correct-master');
+  assert.ok(captured.buffer.every((b) => b === 0));
+  assert.ok(secret.every((b) => b === 0));
+  assert.deepEqual(h.events, ['broadcast', 'close']);
+  assert.deepEqual([...h.closeCalls], [['activated', 7]]);
+  assert.deepEqual(h.chromeSends, [], 'removing shows no key');
+});
+
+test('remove-admin: wrong password / busy → refusal with no broadcast, no close; the reason rides; secret zeroed', async () => {
+  for (const [delegateRes, expected] of [
+    [{ ok: false }, { ok: false }],
+    [
+      { ok: false, reason: 'busy' },
+      { ok: false, reason: 'busy' }
+    ]
+  ]) {
+    const h = ordered({ vaultRemoveAdminKey: async () => delegateRes });
+    const secret = new TextEncoder().encode('wrong');
+    const res = await h.ipcMain.handlers.get('menu-overlay:vault-remove-admin')(
+      { sender: h.sheetSender },
+      { token: 7, secret }
+    );
+    assert.deepEqual(res, expected);
+    assert.deepEqual(h.events, []);
+    assert.ok(secret.every((b) => b === 0));
+  }
+});
+
+test('remove-admin: wrong sender, stale token, and a string / ARRAY / OBJECT secret all refuse with nothing written', async () => {
+  let called = 0;
+  const h = ordered({
+    vaultRemoveAdminKey: async () => {
+      called += 1;
+      return { ok: true };
+    }
+  });
+  const handler = h.ipcMain.handlers.get('menu-overlay:vault-remove-admin');
+  const good = () => new Uint8Array([1, 2]);
+  assert.deepEqual(await handler({ sender: { isDestroyed: () => false } }, { token: 7, secret: good() }), {
+    ok: false
+  });
+  assert.deepEqual(await handler({ sender: h.sheetSender }, { token: 6, secret: good() }), { ok: false });
+  for (const secret of ['string', [1, 2, 3], { 0: 1, length: 1 }, null, undefined]) {
+    assert.deepEqual(await handler({ sender: h.sheetSender }, { token: 7, secret }), { ok: false });
+  }
+  assert.equal(called, 0);
+  assert.deepEqual(h.events, []);
+});
+
+test('remove-admin: refused under any other menu type (the gate row is vault-stepup only)', async () => {
+  let called = 0;
+  const { ipcMain, sheetSender } = baseHarness(
+    {
+      vaultRemoveAdminKey: async () => {
+        called += 1;
+        return { ok: true };
+      }
+    },
+    'vault-unlock'
+  );
+  const secret = new Uint8Array([1]);
+  const res = await ipcMain.handlers.get('menu-overlay:vault-remove-admin')(
+    { sender: sheetSender },
+    { token: 7, secret }
+  );
+  assert.deepEqual(res, { ok: false });
+  assert.equal(called, 0);
+  assert.ok(
+    secret.every((b) => b === 0),
+    'the gate zeroes a refused invoke secret'
+  );
 });

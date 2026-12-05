@@ -265,7 +265,11 @@ test('COMPAT: F1 automation vault-context.totp returns a code for a leg-3-enroll
   // the leg-3-enrolled item — the SAME parseOtpauth(item.totp) read path F1 ships.
   const ctx = createVaultContext({
     vaultStore: {
-      openAllWithAdminKey: () => new Map([['global', Buffer.from('session-key')]]),
+      openAllWithAdminKeyGrant: () => ({
+        keys: new Map([['global', Buffer.from('session-key')]]),
+        identity: 'sym:admin-0123456789abcdef'
+      }),
+      adminLockIdentities: () => ['sym:admin-0123456789abcdef'],
       readVaultItems: (vaultId) => (vaultId === 'global' ? [item] : []),
       unlockVaultWithAccessKey: () => {
         throw new Error('unused');

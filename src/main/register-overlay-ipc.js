@@ -108,6 +108,7 @@ function registerOverlayIpc({
   broadcastVaultLockState,
   vaultRotateRecovery,
   vaultRotateAdminKey,
+  vaultRemoveAdminKey,
   vaultChangeMaster,
   vaultRecover,
   writeClipboard,
@@ -287,7 +288,7 @@ function registerOverlayIpc({
   // `secret instanceof Uint8Array` + Buffer.from copy + DUAL-ZEROIZE in finally). The
   // difference vs. unlock: on success we (a) close the vault-set sheet and (b) drive the
   // OWNING window's chrome to open the read-only `vault-recovery-show` sheet with the
-  // returned recovery key ONLY (adminPrivateKeyB64 is deferred to F4 — NEVER forwarded).
+  // returned recovery key ONLY (setup mints no admin key).
   // A setup throw (e.g. already-set-up) still zeroizes both buffers and rejects the
   // invoke; the sheet catches → surfaces an error and re-prompts. The vaultSetup delegate
   // (main.js) fires the lock-state broadcast on success, so the page moves to unlocked.
@@ -304,7 +305,7 @@ function registerOverlayIpc({
         if (!current || token !== current.token) return { ok: false };
         const buf = Buffer.from(secret);
         try {
-          const res = await vaultSetup(buf); // { recoveryKeyDisplay, adminPrivateKeyB64 }
+          const res = await vaultSetup(buf); // { recoveryKeyDisplay }
           rec.sheet.closeMenuOverlay('activated', current.token);
           // Recovery key ONLY — main→chrome→sheet (channel-3 init carries the model). The
           // admin key is NOT surfaced here (F4's from-scratch admin-provision path owns it).
@@ -507,18 +508,54 @@ function registerOverlayIpc({
         if (!current || token !== current.token) return { ok: false };
         const buf = Buffer.from(secret);
         try {
-          const res = await vaultRotateAdminKey(buf); // { ok, adminPrivateKeyB64? }
+          const res = await vaultRotateAdminKey(buf); // { ok, adminKey? }
           if (res && res.ok) {
+            // Retired-lock flag / admin status: every window's indicator and open vault page
+            // re-reads the lock state (Mission 25 F1 leg 2). After the write, before the close.
+            broadcastVaultLockState?.();
             rec.sheet.closeMenuOverlay('activated', current.token);
-            // The new one-time admin private key — main→chrome→sheet (channel-3 init carries the model).
+            // The new one-time admin key — main→chrome→sheet (channel-3 init carries the model).
             // Shown ONCE on the dismiss-locked vault-adminkey-show sheet, opened AFTER the write.
             chromeForAttachment(rec.win)?.send('vault-adminkey-show', {
-              adminPrivateKey: res.adminPrivateKeyB64
+              adminKey: res.adminKey
             });
             return { ok: true };
           }
           // Squawk 0058: forward the delegate's NON-SECRET failure reason ('busy' — the
           // second-wall refusal during a compromise rotation) so the sheet's copy is truthful.
+          return res && res.reason ? { ok: false, reason: res.reason } : { ok: false };
+        } finally {
+          buf.fill(0);
+          secret.fill?.(0);
+        }
+      },
+      { value: { ok: false } }
+    );
+  }
+
+  // Mission 25 F1 leg 2: the vault-stepup sheet's REMOVE-ADMIN-KEY channel, mirroring
+  // menu-overlay:vault-rotate-admin's four guards (sender + menu type by the gate's `sheet` class,
+  // token freshness and the business gate inline) and its dual-zeroize. No key display: on success
+  // it broadcasts the lock state (after the write, before the close) and closes the sheet.
+  if (vaultRemoveAdminKey) {
+    gate.sheet.handle(
+      'menu-overlay:vault-remove-admin',
+      SHEET_MENU_TYPES['menu-overlay:vault-remove-admin'],
+      async (event, payload) => {
+        const rec = recordForSheetSender(event.sender);
+        if (!rec || !rec.sheet) return { ok: false };
+        const { token, secret } = payload || {};
+        if (typeof token !== 'number' || !(secret instanceof Uint8Array)) return { ok: false };
+        const current = rec.sheet.getCurrentMenu();
+        if (!current || token !== current.token) return { ok: false };
+        const buf = Buffer.from(secret);
+        try {
+          const res = await vaultRemoveAdminKey(buf); // { ok } | { ok:false, reason? }
+          if (res && res.ok) {
+            broadcastVaultLockState?.();
+            rec.sheet.closeMenuOverlay('activated', current.token);
+            return { ok: true };
+          }
           return res && res.reason ? { ok: false, reason: res.reason } : { ok: false };
         } finally {
           buf.fill(0);

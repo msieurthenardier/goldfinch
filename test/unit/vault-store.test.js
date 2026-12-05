@@ -53,7 +53,7 @@ function loginItem(overrides = {}) {
 // Setup
 // ---------------------------------------------------------------------------
 
-test('setup writes manager.json + the global vault; returns recovery + admin key once', async () => {
+test('setup writes manager.json + the global vault; returns the recovery key once and mints NO admin lock', async () => {
   const dir = tmpDir();
   try {
     const store = makeStore(dir);
@@ -61,19 +61,20 @@ test('setup writes manager.json + the global vault; returns recovery + admin key
 
     const out = await store.setup({ masterPassword: MASTER });
     assert.equal(typeof out.recoveryKeyDisplay, 'string');
-    assert.equal(typeof out.adminPrivateKeyB64, 'string');
-    assert.ok(out.recoveryKeyDisplay.length > 0 && out.adminPrivateKeyB64.length > 0);
+    assert.deepEqual(Object.keys(out), ['recoveryKeyDisplay'], 'no admin field in the result');
+    assert.ok(out.recoveryKeyDisplay.length > 0);
 
     assert.ok(fs.existsSync(managerPath(dir)), 'manager.json exists');
     assert.ok(fs.existsSync(vaultPath(dir, 'global')), 'global vault exists');
     assert.equal(store.isSetUp(), true);
     assert.equal(store.isUnlocked(), true, 'setup leaves the manager unlocked');
 
-    // manager.json holds only the admin PUBLIC key + wrapped MRK envelopes.
+    // manager.json holds only the wrapped MRK envelopes: master + recovery, no admin lock.
     const manager = JSON.parse(fs.readFileSync(managerPath(dir), 'utf8'));
     assert.equal(manager.format, 'gfmanager');
-    assert.equal(typeof manager.adminPublicKeyB64, 'string');
-    for (const slot of ['master', 'recovery', 'admin']) {
+    assert.deepEqual(Object.keys(manager.mrk).sort(), ['master', 'recovery']);
+    assert.equal(manager.adminPublicKeyB64, undefined);
+    for (const slot of ['master', 'recovery']) {
       assert.ok(manager.mrk[slot] && typeof manager.mrk[slot].ct === 'string', `mrk.${slot} present`);
     }
   } finally {
@@ -110,7 +111,8 @@ test('all three unlock paths (master / recovery / admin) open the manager', asyn
   const dir = tmpDir();
   try {
     const setupStore = makeStore(dir);
-    const { recoveryKeyDisplay, adminPrivateKeyB64 } = await setupStore.setup({ masterPassword: MASTER });
+    const { recoveryKeyDisplay } = await setupStore.setup({ masterPassword: MASTER });
+    const { adminKey: adminKeyStr } = await setupStore.rotateAdminKey({ masterPassword: MASTER });
     setupStore.saveItem('global', loginItem({ title: 'Seed' }));
 
     // (a) master
@@ -133,7 +135,7 @@ test('all three unlock paths (master / recovery / admin) open the manager', asyn
 
     // (c) admin private key
     s = makeStore(dir);
-    s.unlockWithAdmin(adminPrivateKeyB64);
+    s.unlockWithAdmin(adminKeyStr);
     assert.equal(s.isUnlocked(), true);
     assert.deepEqual(
       s.listItems('global').map((i) => i.title),
@@ -149,6 +151,7 @@ test('a wrong secret on any path throws and leaves the manager LOCKED', async ()
   try {
     const setupStore = makeStore(dir);
     await setupStore.setup({ masterPassword: MASTER });
+    await setupStore.rotateAdminKey({ masterPassword: MASTER });
 
     const s = makeStore(dir);
 
@@ -171,9 +174,9 @@ test('a wrong secret on any path throws and leaves the manager LOCKED', async ()
     assert.equal(s.isUnlocked(), false);
 
     // wrong admin key
-    const otherAdmin = vc.generateAdminKeypair();
+    const otherAdmin = vc.generateAdminSecret();
     assert.throws(
-      () => s.unlockWithAdmin(otherAdmin.privateKeyB64),
+      () => s.unlockWithAdmin(otherAdmin.display),
       (e) => e instanceof vs.VaultAuthError
     );
     assert.equal(s.isUnlocked(), false);
@@ -234,7 +237,8 @@ test('a jar vault created lazily after setup is recoverable by recovery AND admi
   const dir = tmpDir();
   try {
     const store = makeStore(dir);
-    const { recoveryKeyDisplay, adminPrivateKeyB64 } = await store.setup({ masterPassword: MASTER });
+    const { recoveryKeyDisplay } = await store.setup({ masterPassword: MASTER });
+    const { adminKey: adminKeyStr } = await store.rotateAdminKey({ masterPassword: MASTER });
 
     // No jar vault yet — first save lazily creates it, minting no operator secret.
     assert.ok(!fs.existsSync(vaultPath(dir, 'work')));
@@ -252,7 +256,7 @@ test('a jar vault created lazily after setup is recoverable by recovery AND admi
 
     // Admin key opens it too.
     s = makeStore(dir);
-    s.unlockWithAdmin(adminPrivateKeyB64);
+    s.unlockWithAdmin(adminKeyStr);
     assert.deepEqual(
       s.listItems('work').map((i) => i.title),
       ['Work login']
@@ -658,7 +662,8 @@ test('a listJars() entry with id `global` cannot reach the manager-wide global v
   try {
     // Seed the TRUE manager-wide global vault with a marker item + a real jar vault.
     const store = makeStore(dir, { listJars: () => [{ id: 'work' }] });
-    const { adminPrivateKeyB64 } = await store.setup({ masterPassword: MASTER });
+    await store.setup({ masterPassword: MASTER });
+    const { adminKey: adminKeyStr } = await store.rotateAdminKey({ masterPassword: MASTER });
     store.saveItem('global', loginItem({ title: 'MANAGER-WIDE-GLOBAL' }));
     store.saveItem('work', loginItem({ title: 'Work item' }));
 
@@ -668,7 +673,7 @@ test('a listJars() entry with id `global` cannot reach the manager-wide global v
     // openAllWithAdminKey enumerates GLOBAL_ID once; the colliding jar entry is
     // excluded, so there is exactly one `global` key and it opens the TRUE global
     // vault (decrypts the manager-wide marker) — no phantom / no mis-map onto a jar.
-    const opened = poisoned.openAllWithAdminKey(adminPrivateKeyB64);
+    const opened = poisoned.openAllWithAdminKey(adminKeyStr);
     assert.equal(opened.size, 2, 'exactly the global + work vaults — the colliding jar adds no phantom entry');
     const globalKey = opened.get('global');
     assert.ok(globalKey, 'the true global vault is present under the `global` slot');
@@ -818,7 +823,8 @@ test('no plaintext password / recovery / admin-priv / item-secret is written to 
   const dir = tmpDir();
   try {
     const store = makeStore(dir);
-    const { recoveryKeyDisplay, adminPrivateKeyB64 } = await store.setup({ masterPassword: MASTER });
+    const { recoveryKeyDisplay } = await store.setup({ masterPassword: MASTER });
+    const { adminKey: adminKeyStr } = await store.rotateAdminKey({ masterPassword: MASTER });
     const ITEM_SECRET = 'SUPER-SECRET-item-value-9f3a';
     store.saveItem('work', loginItem({ title: 'Bank', password: ITEM_SECRET }));
     const { secret } = await store.mintAccessKey('work', { masterPassword: MASTER });
@@ -831,7 +837,7 @@ test('no plaintext password / recovery / admin-priv / item-secret is written to 
       .reduce((acc, b) => Buffer.concat([acc, b]), Buffer.alloc(0))
       .toString('latin1');
 
-    for (const needle of [MASTER, recoveryKeyDisplay, adminPrivateKeyB64, ITEM_SECRET, secret]) {
+    for (const needle of [MASTER, recoveryKeyDisplay, adminKeyStr, ITEM_SECRET, secret]) {
       assert.ok(!blob.includes(needle), `disk must not contain the plaintext "${needle.slice(0, 12)}…"`);
     }
     // Sanity: the recovery display's raw material must not leak either.

@@ -2142,6 +2142,21 @@ a:focus-visible {
   background: var(--accent);
   pointer-events: none;
 }
+/* Retired admin lock (Mission 25 F1 leg 2): a warning dot at the bottom-right, never the accent (the
+   automation-held badge above is top-right, so both can show). #f28b82 is the --lf-danger hue (that
+   variable is scoped to another rule); contrast against --bg #1e1f25 is 6.88:1 (>= 3:1 non-text).
+   No outline rule (toolbar-focus-ring-pin) and no change to the button's box. */
+#vault-indicator.vault-retired-lock::before {
+  content: '';
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f28b82;
+  pointer-events: none;
+}
 
 /* Downloads indicator (M11 F1 Leg 2, DD1/DD5; HAT fix Leg 4 — Chrome-like persistence).
    App-scoped top-bar button mirroring #automation-indicator's icon+badge treatment.
