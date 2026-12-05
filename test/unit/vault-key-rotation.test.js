@@ -340,7 +340,7 @@ test('concurrent rotateRecovery + rotateAdminKey both take effect (no lost slot 
     // Fire both manager mutations without awaiting between them — the mutex serializes them
     // so neither reads the pre-write manager and clobbers the other's slot. Both step up with
     // the SAME master (neither changes it), so both legitimately succeed.
-    const [newRecovery, newAdminPriv] = await Promise.all([
+    const [newRecovery, { adminKey: newAdminPriv }] = await Promise.all([
       store.rotateRecovery({ masterPassword: MASTER }),
       store.rotateAdminKey({ masterPassword: MASTER })
     ]);

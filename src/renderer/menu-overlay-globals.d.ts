@@ -94,8 +94,11 @@ interface MenuOverlayBridge {
   /** sheet → main: the DEDICATED admin-key ROTATION/PROVISION channel (M12 F4 Leg 3). Used when the
    * reused vault-stepup sheet is in mode 'rotate-admin'; the master password rides as a Uint8Array.
    * Returns { ok }; false re-prompts (wrong master password), true closes it (main mints the new
-   * admin keypair + opens vault-adminkey-show). */
+   * admin key + opens vault-adminkey-show). */
   rotateAdminKey(payload: { token: number; secret: Uint8Array }): Promise<{ ok: boolean }>;
+  /** sheet → main: the REMOVE-ADMIN-KEY channel (Mission 25 F1 leg 2). Used when the reused
+   * vault-stepup sheet is in mode 'remove-admin'. Returns { ok, reason? }; true closes the sheet. */
+  removeAdminKey(payload: { token: number; secret: Uint8Array }): Promise<{ ok: boolean; reason?: string }>;
   /** sheet → main: the DEDICATED master-password CHANGE channel (M12 F4 Leg 2). The old + new
    * master passwords ride as Uint8Arrays (the confirm check is renderer-side). Returns { ok };
    * false re-prompts (wrong old password), true closes it. */

@@ -14,10 +14,15 @@
 // documents, not `app.db` rows (DD1).
 //
 // MANAGER ROOT KEY (MRK) composition (leg DECISION resolving DD3 vs. lazy jars):
-//   - `setup()` mints ONE random 256-bit MRK. The MRK is wrapped three ways in
-//     `manager.json`: under the master password (scrypt), under the one-time
-//     recovery key (HKDF), and sealed to the admin public key (X25519). The MRK
-//     is NEVER stored in plaintext; only the admin PUBLIC key is plaintext.
+//   - `setup()` mints ONE random 256-bit MRK. The MRK is wrapped two ways in
+//     `manager.json`: under the master password (scrypt) and under the one-time
+//     recovery key (HKDF). An ADMIN lock is optional and operator-created
+//     (`rotateAdminKey`): a random 256-bit `GFADMIN-` secret that wraps the MRK
+//     into `mrk.adminSecret` (HKDF, symmetric — no public half). The MRK is NEVER
+//     stored in plaintext. A RETIRED admin lock (X25519 `mrk.admin` + the plaintext
+//     public key `adminPublicKeyB64`, written by builds before Mission 25) is
+//     READ-ONLY legacy: it still opens until replaced or removed, but nothing
+//     writes one any more (`no-x25519-writer-invariant.test.js`).
 //   - Each vault key (the global vault + every lazily-created jar vault) is
 //     wrapped under the MRK — a single `mrk` envelope on each `.gfvault`. So
 //     master OR recovery OR admin unwraps the MRK, which unwraps every vault key,
@@ -86,7 +91,8 @@ const { originMatches } = require('../../shared/origin-match');
 // TWO versions are READABLE (M18 F2 Leg 1 / DD1; v1 relaxed M18 F3 Leg 2 /
 // ruling 10):
 //   - v1 and v2: `mrk.master` + `mrk.recovery` required; the ADMIN PAIR
-//     (`mrk.admin` + `adminPublicKeyB64`) may be deliberately ABSENT
+//     (`mrk.admin` + `adminPublicKeyB64` — RETIRED, read-only legacy; the
+//     symmetric `mrk.adminSecret` is separate and optional) may be deliberately ABSENT
 //     (unprovisioned/revoked, or a no-admin fresh adopt) — but always present
 //     TOGETHER or absent TOGETHER (a lone seal is unopenable; a lone pubkey
 //     corrupts export and fools revalidate) — one without the other is
@@ -105,6 +111,8 @@ const { originMatches } = require('../../shared/origin-match');
 // mixed-version document.
 const MANAGER_FORMAT = 'gfmanager';
 const MANAGER_VERSION = 1;
+/** Shape of `mrk.adminSecret.keyId`: `admin-` + 16 random hex (fresh on every mint). */
+const ADMIN_SECRET_KEYID_RE = /^admin-[0-9a-f]{16}$/;
 // v2 is written ONLY by operations that rewrite the FULL envelope set (DD1's
 // homogeneity rule): the compromise rotation below (M18 F2 Leg 3 — the first
 // legitimate v2 writer) and Flight 3's fresh adopt (bundle-driven).
@@ -112,16 +120,19 @@ const MANAGER_VERSION_V2 = 2;
 const READABLE_MANAGER_VERSIONS = new Set([MANAGER_VERSION, MANAGER_VERSION_V2]);
 
 // The portable export-bundle format id + version (M12 F4 Leg 1 / DD1 — Option A).
-// A bundle is `{ format, version, sourceVaultId, kdf, mrk:{master,recovery,admin},
-// adminPublicKeyB64, vault:<.gfvault doc> }` — ALL ciphertext + the KDF params + the
-// admin PUBLIC key; NO plaintext secret, NO password needed to build it. vault-store
+// A bundle is `{ format, version, sourceVaultId, kdf, mrk:{master,recovery},
+// vault:<.gfvault doc> }` — ALL ciphertext + the KDF params; NO plaintext secret, NO
+// password needed to build it. Bundles exported before Mission 25 also carried the
+// retired X25519 admin pair (`mrk.admin` + `adminPublicKeyB64`); an export no longer
+// writes any admin field, and a restore ignores one (nothing is written into the
+// live manager from a bundle's admin fields). vault-store
 // OWNS this format independently of the gfmanager / gfvault version spaces.
 const BUNDLE_FORMAT = 'gfvault-bundle';
 const BUNDLE_VERSION = 1;
 // The whole-profile, multi-vault bundle format (M18 F3 Leg 2 / DD1 ruling 2;
 // re-shaped M18 F3 Leg 5 to close a plaintext-identity leak — see the
 // identity/entryHandle section below): `{ format, version: 2, managerVersion,
-// kdf, mrk:{master,recovery,admin?}, adminPublicKeyB64?, vaults: [{ entryHandle,
+// kdf, mrk:{master,recovery}, vaults: [{ entryHandle,
 // identity, vault }] }` — the entry KEY is an opaque `entryHandle` (a random
 // token carrying no identity — NOT the old plaintext `sourceId`, which was a
 // jar name-slug); EVERY entry's `identity` (`{kind:'global'}` or
@@ -1225,6 +1236,20 @@ class VaultStore {
         throw new vc.VaultFormatError('manager.json: malformed mrk.admin envelope');
       }
     }
+    // The symmetric admin slot is optional and independent of the retired X25519 pair
+    // (both may be present: an older build provisioned over a new profile). Same
+    // load-loudly rule as the pair: a present-but-malformed slot refuses the store.
+    if (doc.mrk.adminSecret !== undefined) {
+      const slot = doc.mrk.adminSecret;
+      if (
+        !isEnvelopeShaped(slot) ||
+        typeof slot.keyId !== 'string' ||
+        !ADMIN_SECRET_KEYID_RE.test(slot.keyId) ||
+        slot.type !== vc.TYPE_ADMIN_SECRET
+      ) {
+        throw new vc.VaultFormatError('manager.json: malformed mrk.adminSecret envelope');
+      }
+    }
     return doc;
   }
 
@@ -1569,13 +1594,12 @@ class VaultStore {
   // -------------------------------------------------------------------------
 
   /**
-   * First-run setup: mint the MRK, a one-time recovery key, and an admin keypair;
-   * write manager.json (MRK wrapped under master + recovery + admin-pub) and the
-   * global vault (its key wrapped under the MRK). Leaves the manager UNLOCKED.
-   * Returns the recovery-key display + admin private key EXACTLY once — neither is
-   * persisted.
+   * First-run setup: mint the MRK and a one-time recovery key; write manager.json (MRK
+   * wrapped under master + recovery — NO admin lock; `rotateAdminKey` creates one on
+   * request) and the global vault (its key wrapped under the MRK). Leaves the manager
+   * UNLOCKED. Returns the recovery-key display EXACTLY once — it is not persisted.
    * @param {{ masterPassword: string | Buffer }} args
-   * @returns {Promise<{ recoveryKeyDisplay: string, adminPrivateKeyB64: string }>}
+   * @returns {Promise<{ recoveryKeyDisplay: string }>}
    */
   async setup({ masterPassword } = /** @type {any} */ ({})) {
     if (this.isSetUp()) {
@@ -1594,7 +1618,6 @@ class VaultStore {
 
     const mrk = vc.newVaultKey(); // random 256-bit MRK
     const recovery = vc.generateRecoveryKey();
-    const admin = vc.generateAdminKeypair();
     const params = this.scryptParams;
 
     // Manager-envelope AAD binds the MANAGER document version (gfmanager), NOT
@@ -1608,14 +1631,13 @@ class VaultStore {
     // relabel/downgrade of the document version fails GCM auth (DD1 homogeneity).
     const masterEnv = await vc.wrapMaster(mrk, masterPassword, { version: MANAGER_VERSION, params });
     const recoveryEnv = vc.wrapRecovery(mrk, recovery.material, { version: MANAGER_VERSION });
-    const adminEnv = vc.sealToAdmin(mrk, admin.publicKey, { version: MANAGER_VERSION });
 
     const manager = {
       format: MANAGER_FORMAT,
       version: MANAGER_VERSION,
       kdf: params,
-      adminPublicKeyB64: admin.publicKeyB64,
-      mrk: { master: masterEnv, recovery: recoveryEnv, admin: adminEnv }
+      // No admin lock: an operator who wants admin automation mints one (rotateAdminKey).
+      mrk: { master: masterEnv, recovery: recoveryEnv }
     };
     this._writeManager(manager);
 
@@ -1632,7 +1654,7 @@ class VaultStore {
     this.vaultKeys = new Map([[GLOBAL_ID, vaultKey]]);
     this._touch();
 
-    return { recoveryKeyDisplay: recovery.display, adminPrivateKeyB64: admin.privateKeyB64 };
+    return { recoveryKeyDisplay: recovery.display };
   }
 
   /**
@@ -1692,25 +1714,85 @@ class VaultStore {
   }
 
   /**
-   * @param {string} adminPrivateKeyB64
+   * Unlock with an admin key of either kind (a `GFADMIN-` secret or a retired X25519 key).
+   * @param {string} adminKey
    * @returns {void}
    */
-  unlockWithAdmin(adminPrivateKeyB64) {
+  unlockWithAdmin(adminKey) {
     const manager = this._readManager();
+    const { mrk } = this._openAdminMrk(adminKey, manager);
+    this._installMrk(mrk);
+  }
+
+  /**
+   * Open the MRK with an admin key of either kind, from an already-read manager. Never
+   * installs the MRK (only `unlockWithAdmin` does); the caller zeroizes the returned
+   * buffer. `isAdminSecretString` decides the path: no guessing between the two kinds.
+   * @param {unknown} adminKey
+   * @param {any} manager
+   * @returns {{ mrk: Buffer, identity: string }}
+   */
+  _openAdminMrk(adminKey, manager) {
+    if (vc.isAdminSecretString(adminKey)) {
+      const slot = manager.mrk.adminSecret;
+      if (slot === undefined) throw new VaultStateError('no admin key provisioned');
+      const secret = vc.parseAdminSecret(/** @type {string} */ (adminKey));
+      try {
+        const mrk = vc.unwrapAdminSecret(slot, secret, { version: manager.version });
+        return { mrk, identity: `sym:${slot.keyId}` };
+      } finally {
+        secret.fill(0);
+      }
+    }
     if (manager.mrk.admin === undefined) {
-      // M18 F2 Leg 1 / DD1: deliberate absence (a no-admin v2 manager) is a named,
-      // discriminable STATE — not a format defect, not a GCM failure. The exact
-      // message is a ruled contract the flow-wiring leg's Settings state relies on.
+      // M18 F2 Leg 1 / DD1: deliberate absence is a named, discriminable state —
+      // the exact message is a ruled contract.
       throw new VaultStateError('no admin key provisioned');
     }
     let privateKey;
     try {
-      privateKey = vc.importAdminPrivateKey(adminPrivateKeyB64);
+      if (typeof adminKey !== 'string') throw new TypeError('not a string');
+      privateKey = vc.importAdminPrivateKey(adminKey);
     } catch (err) {
-      throw new vc.VaultFormatError(`admin private key: unreadable (${/** @type {Error} */ (err).message})`);
+      throw new vc.VaultFormatError(`admin key: unreadable (${/** @type {Error} */ (err).message})`);
     }
     const mrk = vc.openAdminSeal(manager.mrk.admin, privateKey, { version: manager.version });
-    this._installMrk(mrk);
+    return { mrk, identity: `x25519:${manager.adminPublicKeyB64}` };
+  }
+
+  /**
+   * The admin lock state, from `manager.json`'s fields alone (no key, works while locked,
+   * never throws): `none`, `retired` (the X25519 pair only), `current` (`mrk.adminSecret`
+   * only) or `both`. An unreadable or missing manager answers `none`.
+   * @returns {'none' | 'retired' | 'current' | 'both'}
+   */
+  adminLockState() {
+    try {
+      const m = this._readManager();
+      const retired = m.mrk.admin !== undefined;
+      const current = m.mrk.adminSecret !== undefined;
+      if (retired && current) return 'both';
+      if (retired) return 'retired';
+      if (current) return 'current';
+      return 'none';
+    } catch {
+      return 'none';
+    }
+  }
+
+  /**
+   * The admin lock identities currently on disk: `x25519:<adminPublicKeyB64>` for the
+   * retired pair, `sym:<keyId>` for the symmetric slot. THROWS on an unreadable manager
+   * (callers treat a throw as "no identities").
+   * @returns {string[]}
+   */
+  adminLockIdentities() {
+    const m = this._readManager();
+    /** @type {string[]} */
+    const out = [];
+    if (m.mrk.admin !== undefined) out.push(`x25519:${m.adminPublicKeyB64}`);
+    if (m.mrk.adminSecret !== undefined) out.push(`sym:${m.mrk.adminSecret.keyId}`);
+    return out;
   }
 
   /**
@@ -2034,20 +2116,16 @@ class VaultStore {
   }
 
   /**
-   * Rotate (or from-scratch PROVISION) the ADMIN KEYPAIR, gated by a MASTER-PASSWORD STEP-UP
-   * (M12 F4 Leg 3 / DD4, mission durable-grant re-auth). Requires the manager unlocked AND a
-   * fresh re-unwrap of the master envelope with the entered master password — a wrong password
-   * throws VaultAuthError BEFORE any write (mirroring `rotateRecovery`'s step-up). On success
-   * mints a FRESH X25519 admin keypair, re-seals ONLY `manager.mrk.admin` to the new public key,
-   * overwrites `manager.adminPublicKeyB64` (BOTH — else a stale pubkey mismatches the seal and
-   * corrupts a subsequent export), writes the manager, and returns the new one-time admin PRIVATE
-   * key (base64; shown once on the chrome-owned sheet). This is BOTH admin rotation AND the
-   * from-scratch provision (F3's setup-minted admin private key was discarded, so the current seal
-   * is orphaned): it mints anew UNCONDITIONALLY — no old-admin-key input — and the prior admin key
-   * is invalidated (its seal is replaced). The MRK is never re-keyed — item ciphertext / the other
-   * mrk slots / every `.gfvault` file are untouched.
+   * Replace (or from-scratch CREATE) the ADMIN KEY, gated by a MASTER-PASSWORD STEP-UP. Requires
+   * the vault unlocked AND a fresh re-unwrap of the master envelope — a wrong password throws
+   * VaultAuthError BEFORE any write. On success mints a fresh 256-bit admin secret, wraps the MRK
+   * under it into `manager.mrk.adminSecret` (new random `keyId`; at the document's own version),
+   * deletes the retired X25519 pair (`mrk.admin` + `adminPublicKeyB64`) in the SAME write, and
+   * returns the one-time `GFADMIN-` key string (shown once on the chrome-owned sheet). Unconditional
+   * (no old-key input): the prior key of either kind stops opening anything. The MRK is never
+   * re-keyed — item ciphertext / the other mrk slots / every `.gfvault` file are untouched.
    * @param {{ masterPassword: string | Buffer }} args
-   * @returns {Promise<string>}  the new admin private key, base64 (one-time).
+   * @returns {Promise<{ adminKey: string }>}  the new admin key (one-time).
    */
   async rotateAdminKey({ masterPassword } = /** @type {any} */ ({})) {
     if (!isNonEmptySecret(masterPassword)) {
@@ -2064,17 +2142,56 @@ class VaultStore {
       });
       stepUpMrk.fill(0); // zeroize the transient step-up buffer after the re-unwrap.
       this._assertMrkGeneration(gen); // finding 3: never seal a zeroized/replaced MRK to the new admin key.
-      const admin = vc.generateAdminKeypair();
-      // On a no-admin manager (v1 or v2 — M18 F3 Leg 2 / ruling 10 relaxed v1 to the
-      // same optional-but-paired rule) this IS the from-scratch provision (M18 F2
-      // Leg 1 / DD1): both fields are written together below, and the document's
-      // version is preserved — the seal is wrapped at that same version (AAD
-      // homogeneity).
-      manager.mrk.admin = vc.sealToAdmin(mrk, admin.publicKey, { version: manager.version });
-      manager.adminPublicKeyB64 = admin.publicKeyB64; // BOTH — a stale pubkey mismatches the seal + corrupts export.
+      const admin = vc.generateAdminSecret();
+      try {
+        const keyId = `admin-${crypto.randomBytes(8).toString('hex')}`;
+        // The envelope is wrapped at the document's own version (AAD homogeneity), and the
+        // retired X25519 pair is dropped in the SAME write: a replaced key leaves no old lock.
+        manager.mrk.adminSecret = vc.wrapAdminSecret(mrk, admin.secret, keyId, { version: manager.version });
+        delete manager.mrk.admin;
+        delete manager.adminPublicKeyB64;
+        this._writeManager(manager);
+      } finally {
+        admin.secret.fill(0);
+      }
+      this._touch();
+      return { adminKey: admin.display }; // operator-held one-time.
+    });
+  }
+
+  /**
+   * Remove the admin lock entirely (every admin field), behind the master password. Same
+   * step-up as `rotateAdminKey`; a no-op success when no admin lock exists (nothing
+   * written). Keeps the document version; master and recovery are untouched.
+   * @param {{ masterPassword: string | Buffer }} args
+   * @returns {Promise<void>}
+   */
+  async removeAdminKey({ masterPassword } = /** @type {any} */ ({})) {
+    if (!isNonEmptySecret(masterPassword)) {
+      throw new VaultStateError('vault-store: masterPassword is required');
+    }
+    return this._withManagerLock(async () => {
+      this._requireMrk();
+      const gen = this._mrkGen;
+      const manager = this._readManager();
+      const stepUpMrk = await vc.unwrapMaster(manager.mrk.master, masterPassword, {
+        version: manager.version,
+        params: manager.kdf
+      });
+      stepUpMrk.fill(0);
+      this._assertMrkGeneration(gen);
+      if (
+        manager.mrk.admin === undefined &&
+        manager.adminPublicKeyB64 === undefined &&
+        manager.mrk.adminSecret === undefined
+      ) {
+        return;
+      }
+      delete manager.mrk.admin;
+      delete manager.adminPublicKeyB64;
+      delete manager.mrk.adminSecret;
       this._writeManager(manager);
       this._touch();
-      return admin.privateKeyB64; // operator-held one-time; the KeyObjects are GC'd with `admin`.
     });
   }
 
@@ -2283,7 +2400,7 @@ class VaultStore {
         // the transaction below) ----
         newMrk = vc.newVaultKey();
         const rec = vc.generateRecoveryKey();
-        const hadAdmin = manager.mrk.admin !== undefined;
+        const hadAdmin = this.adminLockState() !== 'none';
         /** @type {string[]} */
         const revokedVaultIds = [];
         /** @type {Array<{ finalName: string, content: Buffer }>} */
@@ -2442,10 +2559,9 @@ class VaultStore {
    * Option A). Requires the manager UNLOCKED (POLICY, not a crypto necessity — every
    * input is already on disk); takes NO password (satisfies mission.md:150 "encrypted
    * export not re-prompted"). The bundle carries the manager's `mrk.master` +
-   * `mrk.recovery` envelopes ALWAYS, the admin pair (`mrk.admin` +
-   * `adminPublicKeyB64`) only WHEN PROVISIONED (M18 F2 Leg 1 / DD7 — a no-admin v2
-   * manager omits both; `mrk.admin` is ciphertext sealed to the pubkey, no plaintext,
-   * preserving admin portability when present), the KDF params, the source MANAGER'S
+   * `mrk.recovery` envelopes ONLY; the admin lock (`mrk.admin` +
+   * `adminPublicKeyB64`, and `mrk.adminSecret`) is NEVER carried — no backup holds an admin lock of either
+   * kind (Mission 25 Flight 1; no restore path ever opened one), the KDF params, the source MANAGER'S
    * VERSION as `managerVersion` (always written — bundle envelopes are AAD-bound to
    * it, so import must unwrap at this version), and the target `.gfvault` document
    * (its `mrk` envelope + item ciphertext). `format`/`version` stay at bundle v1 —
@@ -2454,7 +2570,7 @@ class VaultStore {
    * @param {string} target  `'global'` or a persistent jar id.
    * @returns {{ format: string, version: number, managerVersion: number,
    *   sourceVaultId: string, kdf: any,
-   *   mrk: { master: any, recovery: any, admin?: any }, adminPublicKeyB64?: string, vault: any }}
+   *   mrk: { master: any, recovery: any }, vault: any }}
    */
   exportVault(target) {
     // GATED for its READS (M18 F2 Leg 2 / DD3, second-review coherence note):
@@ -2482,8 +2598,6 @@ class VaultStore {
     if (vaultDoc === null) {
       throw new VaultStateError(`vault-store: no vault for "${sourceVaultId}" — nothing to export`);
     }
-    // _readManager enforces the pairing rule, so seal-presence implies pub-presence.
-    const hasAdmin = m.mrk.admin !== undefined;
     return {
       format: BUNDLE_FORMAT,
       version: BUNDLE_VERSION,
@@ -2492,13 +2606,11 @@ class VaultStore {
       managerVersion: m.version,
       sourceVaultId,
       kdf: m.kdf,
-      // master + recovery always; the admin pair only when provisioned — ciphertext only.
+      // master + recovery only — no backup carries an admin lock of either kind.
       mrk: {
         master: m.mrk.master,
-        recovery: m.mrk.recovery,
-        ...(hasAdmin ? { admin: m.mrk.admin } : {})
+        recovery: m.mrk.recovery
       },
-      ...(hasAdmin ? { adminPublicKeyB64: m.adminPublicKeyB64 } : {}),
       vault: vaultDoc
     };
   }
@@ -2536,7 +2648,7 @@ class VaultStore {
    * GATED + the same unlock-window POLICY as `exportVault` (ruling 8 / DD10).
    * NO write, NO password argument (every input is already on disk).
    * @returns {{ bundle: { format: string, version: number, managerVersion: number, kdf: any,
-   *   mrk: { master: any, recovery: any, admin?: any }, adminPublicKeyB64?: string,
+   *   mrk: { master: any, recovery: any },
    *   vaults: Array<{ entryHandle: string, identity: any, vault: any }> }, carried: string[],
    *   skipped: Array<{ id: string, reason: string }> }}
    * `skipped` (squawk 0190) lists vaults left out because they could not be read, by local
@@ -2558,7 +2670,6 @@ class VaultStore {
   _exportProfile() {
     const mrk = this._requireMrk(); // POLICY: export is an unlock-window op (mirrors _exportVault).
     const m = this._readManager();
-    const hasAdmin = m.mrk.admin !== undefined;
     const jars = this.listJars().filter((j) => j.id !== GLOBAL_ID);
     const localIds = [GLOBAL_ID, ...jars.map((j) => j.id)];
     const jarById = new Map(jars.map((j) => [j.id, j]));
@@ -2664,10 +2775,8 @@ class VaultStore {
         kdf: m.kdf,
         mrk: {
           master: m.mrk.master,
-          recovery: m.mrk.recovery,
-          ...(hasAdmin ? { admin: m.mrk.admin } : {})
+          recovery: m.mrk.recovery
         },
-        ...(hasAdmin ? { adminPublicKeyB64: m.adminPublicKeyB64 } : {}),
         vaults
       },
       carried,
@@ -2749,7 +2858,7 @@ class VaultStore {
    * GCM-fails against the new ciphertext); zeroize the transient bundle MRK + vault key.
    * @param {any} bundle
    * On a FRESH adopt the return also carries the force-rotated one-time recovery key
-   * (`recoveryKeyDisplay`) for the surfacing leg — NO `adminPrivateKeyB64` (DD6, M18 F3
+   * (`recoveryKeyDisplay`) for the surfacing leg — NO admin key (DD6, M18 F3
    * Leg 2: adopt no longer mints an admin keypair at all); the EXISTING-profile return
    * omits `recoveryKeyDisplay` too (M17 F4 Leg 2 / DD2).
    * @param {{ destinationTarget?: string, secret: Buffer, secretKind?: 'master'|'recovery', overwrite?: boolean }} opts
@@ -4484,50 +4593,25 @@ class VaultStore {
   }
 
   /**
-   * The manager's current admin PUBLIC key (base64). (PR#112 finding 2.) A live ADMIN
-   * automation session captures this at unlock and re-checks it per op — a `rotateAdminKey`
-   * overwrites it, so a mismatch means the admin key was rotated and the session must drop
-   * its keys (the rotated-out admin private key can no longer open the vaults). Reads
-   * manager.json fresh; throws (→ caller drops the session) if the manager is gone.
-   * NULL — coerced, never `undefined` — on a no-admin v2 manager (M18 F2 Leg 1 / DD1);
-   * vault-context.revalidate's strict-equality grant check fail-closes against it.
-   * @returns {string | null}
-   */
-  adminPublicKey() {
-    return this._readManager().adminPublicKeyB64 ?? null;
-  }
-
-  /**
-   * Open EVERY existing vault key with the admin X25519 private key — the
-   * automation ADMIN unlock path (Mission 12, Flight 1, Leg 3). STATELESS: opens
-   * the MRK from `manager.json` via the admin seal, then unwraps each present
-   * `.gfvault`'s `mrk` envelope into a FRESH Buffer, zeroizes the transient local
-   * MRK, and returns a `Map<vaultId, Buffer>`. Touches NEITHER `this.mrk` NOR
-   * `this.vaultKeys` and uses neither `_installMrk` nor the `_vaultKeyFromDoc`
-   * cache — no singleton mutation, so an MCP session that calls this never
-   * changes the store's human lock state. The caller owns the returned buffers'
-   * lifetime (an MCP session ctx zeroizes them on teardown / idle).
+   * Open EVERY existing vault key with an admin key of either kind (the retired X25519
+   * key or a `GFADMIN-` secret) — the automation ADMIN unlock path. STATELESS: opens
+   * the MRK from `manager.json`, then unwraps each present `.gfvault`'s `mrk` envelope
+   * into a FRESH Buffer, zeroizes the transient local MRK, and returns the keys with
+   * the lock IDENTITY it used (`sym:<keyId>` / `x25519:<pub>`), both from ONE manager
+   * read — a Replace between two reads can never pair an old-key grant with the new
+   * identity. Touches NEITHER `this.mrk` NOR `this.vaultKeys` and uses neither
+   * `_installMrk` nor the `_vaultKeyFromDoc` cache. The caller owns the returned
+   * buffers' lifetime.
    *
    * Lazily-absent jar vaults (no `.gfvault` on disk yet) are skipped. Admin's
-   * seal-to-future property holds: a jar vault created AFTER setup is still opened
-   * (the MRK unwraps its `mrk` envelope like any other).
-   * @param {string} adminPrivateKeyB64  the X25519 admin private key, base64 (PKCS8-DER).
-   * @returns {Map<string, Buffer>}  vaultId → fresh vault-key Buffer.
+   * seal-to-future property holds: a jar vault created AFTER the key was minted is
+   * still opened (the MRK unwraps its `mrk` envelope like any other).
+   * @param {string} adminKey
+   * @returns {{ keys: Map<string, Buffer>, identity: string }}
    */
-  openAllWithAdminKey(adminPrivateKeyB64) {
+  openAllWithAdminKeyGrant(adminKey) {
     const manager = this._readManager();
-    if (manager.mrk.admin === undefined) {
-      // M18 F2 Leg 1 / DD1: deliberate absence is a named, discriminable state —
-      // the exact message is a ruled contract (mirrors unlockWithAdmin).
-      throw new VaultStateError('no admin key provisioned');
-    }
-    let privateKey;
-    try {
-      privateKey = vc.importAdminPrivateKey(adminPrivateKeyB64);
-    } catch (err) {
-      throw new vc.VaultFormatError(`admin private key: unreadable (${/** @type {Error} */ (err).message})`);
-    }
-    const mrk = vc.openAdminSeal(manager.mrk.admin, privateKey, { version: manager.version });
+    const { mrk, identity } = this._openAdminMrk(adminKey, manager);
     /** @type {Map<string, Buffer>} */
     const out = new Map();
     try {
@@ -4554,7 +4638,17 @@ class VaultStore {
     } finally {
       mrk.fill(0); // zeroize the transient MRK — the returned vault keys are what live on.
     }
-    return out;
+    return { keys: out, identity };
+  }
+
+  /**
+   * {@link openAllWithAdminKeyGrant}'s keys alone (the Map callers that do not need the
+   * lock identity).
+   * @param {string} adminKey
+   * @returns {Map<string, Buffer>}  vaultId → fresh vault-key Buffer.
+   */
+  openAllWithAdminKey(adminKey) {
+    return this.openAllWithAdminKeyGrant(adminKey).keys;
   }
 
   /**

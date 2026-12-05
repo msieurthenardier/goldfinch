@@ -8,6 +8,7 @@
 // behaviour use the raw module (`.raw`).
 
 const raw = require('../../src/main/vault/vault-crypto');
+const legacy = require('./vault-admin-legacy-oracle');
 
 const TEST_VAULT_ID = 'test-vault';
 
@@ -23,6 +24,10 @@ module.exports = {
   unwrapMaster: (env, pw, opts = {}) => raw.unwrapMaster(env, pw, { version: 1, ...opts }),
   wrapRecovery: (key, material, opts = {}) => raw.wrapRecovery(key, material, { version: 1, ...opts }),
   unwrapRecovery: (env, material, opts = {}) => raw.unwrapRecovery(env, material, { version: 1, ...opts }),
-  sealToAdmin: (key, pub, opts = {}) => raw.sealToAdmin(key, pub, { version: 1, ...opts }),
+  // The retired X25519 lock has no production writer: these three come from the independent oracle
+  // (raw node:crypto), and only the READ path (`openAdminSeal`) is production code.
+  sealToAdmin: (key, pub, opts = {}) => legacy.sealToAdminRaw(key, pub, opts.version ?? 1),
+  generateAdminKeypair: () => legacy.newAdminKeypair(),
+  importAdminPublicKey: (b64) => legacy.importPublic(b64),
   openAdminSeal: (env, priv, opts = {}) => raw.openAdminSeal(env, priv, { version: 1, ...opts })
 };

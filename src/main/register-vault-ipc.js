@@ -311,18 +311,23 @@ function registerVaultIpc({
     }
     const setUp = store.isSetUp();
     // M18 F2 L4 (flight DD1/DD6): two additive NON-SECRET fields. `adminProvisioned`
-    // (derived from the plaintext admin PUBLIC key — readable locked) drives the
+    // (derived from `adminLockState()`, which reads manager.json fields — readable locked) drives the
     // Master-key section's provision state; false pre-setup, and try/caught so a
     // corrupt manager degrades to false rather than making this read throw (this
     // handler has always been non-throwing). `compromiseReport` is the session-held
     // revocation report behind the persistent "Everything rotated" card — null when
     // no rotation happened this session (or the accessor isn't wired).
     let adminProvisioned = false;
+    // Four-state admin lock ('none' | 'retired' | 'current' | 'both') for the page's status line;
+    // 'none' when not set up or on a read failure.
+    let adminLock = 'none';
     if (setUp) {
       try {
-        adminProvisioned = store.adminPublicKey() !== null;
+        adminLock = store.adminLockState();
+        adminProvisioned = adminLock !== 'none';
       } catch {
-        // leave false — non-throwing.
+        adminLock = 'none';
+        adminProvisioned = false;
       }
     }
     return {
@@ -330,6 +335,7 @@ function registerVaultIpc({
       unlocked,
       vaults,
       adminProvisioned,
+      adminLock,
       compromiseReport: getCompromiseReport ? getCompromiseReport() : null,
       // M18 F3 L3 (DD7): the post-fresh-adopt sever offer's route — null when no offer is
       // pending (or the accessor isn't wired, offline harnesses).

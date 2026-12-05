@@ -5,7 +5,8 @@
 //   - AC2: a hand-constructed v2 manager (fixtures wrap envelopes at AAD version 2
 //     via vault-crypto DIRECTLY — no store writer emits v2 yet) unlocks by master /
 //     recovery / (when provisioned) admin; absence yields the ruled, discriminable
-//     VaultStateError('no admin key provisioned') and adminPublicKey() === null.
+//     VaultStateError('no admin key provisioned') and adminLockState() === 'none'.
+//     (The retired X25519 pair is built by the independent oracle, never by production code.)
 //   - AC3: lone admin field (v2) / absent pair (v1) / unknown-or-non-numeric manager
 //     version → VaultFormatError; bundle managerVersion outside {absent, 1, 2} →
 //     import error.
@@ -33,6 +34,7 @@ const path = require('node:path');
 
 const vs = require('../../src/main/vault/vault-store');
 const vc = require('../../src/main/vault/vault-crypto');
+const legacy = require('../helpers/vault-admin-legacy-oracle');
 
 const FAST_SCRYPT = { algo: 'scrypt', N: 2 ** 12, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const MASTER = 'correct horse battery staple';
@@ -107,8 +109,8 @@ async function writeManagerFixture(dir, { version, withAdmin, masterAadVersion }
   };
   let admin = null;
   if (withAdmin) {
-    admin = vc.generateAdminKeypair();
-    manager.mrk.admin = vc.sealToAdmin(mrk, admin.publicKey, { version });
+    admin = legacy.newAdminKeypair();
+    manager.mrk.admin = legacy.sealToAdminRaw(mrk, admin.publicKey, version);
     manager.adminPublicKeyB64 = admin.publicKeyB64;
   }
   fs.mkdirSync(path.join(dir, 'vaults'), { recursive: true });
@@ -171,7 +173,8 @@ test('AC2: a v2 WITH-admin manager unlocks by master, by recovery, and by admin;
     store.unlockWithAdmin(fx.admin.privateKeyB64);
     assert.equal(store.isUnlocked(), true, 'admin unlocks a v2 with-admin manager');
 
-    assert.equal(store.adminPublicKey(), fx.admin.publicKeyB64);
+    assert.equal(store.adminLockState(), 'retired');
+    assert.deepEqual(store.adminLockIdentities(), [`x25519:${fx.admin.publicKeyB64}`]);
 
     // openAllWithAdminKey opens the seeded global vault too (stateless path).
     const opened = store.openAllWithAdminKey(fx.admin.privateKeyB64);
@@ -182,7 +185,7 @@ test('AC2: a v2 WITH-admin manager unlocks by master, by recovery, and by admin;
   }
 });
 
-test('AC2: a v2 NO-admin manager unlocks by master + recovery; admin paths fail with the exact ruled VaultStateError; adminPublicKey() is null (coerced)', async () => {
+test('AC2: a v2 NO-admin manager unlocks by master + recovery; admin paths fail with the exact ruled VaultStateError; adminLockState() is none', async () => {
   const dir = tmpDir();
   try {
     const fx = await writeManagerFixture(dir, { version: 2, withAdmin: false });
@@ -197,14 +200,15 @@ test('AC2: a v2 NO-admin manager unlocks by master + recovery; admin paths fail 
     assert.equal(store.isUnlocked(), true, 'recovery unlocks a no-admin v2 manager');
 
     // The ruled, discriminable no-admin refusal — NOT VaultFormatError, NOT a GCM error.
-    const someAdminPriv = vc.generateAdminKeypair().privateKeyB64;
+    const someAdminPriv = legacy.newAdminKeypair().privateKeyB64;
     assert.throws(() => store.unlockWithAdmin(someAdminPriv), isNoAdminError);
     assert.throws(() => store.openAllWithAdminKey(someAdminPriv), isNoAdminError);
     assert.equal(store.isUnlocked(), true, 'the no-admin refusal never disturbs lock state');
 
-    // null, COERCED — the raw doc field would read back undefined.
-    assert.equal(store.adminPublicKey(), null);
-    assert.notEqual(store.adminPublicKey(), undefined);
+    // a GFADMIN- key takes the same ruled refusal when no symmetric slot exists.
+    assert.throws(() => store.openAllWithAdminKey(vc.generateAdminSecret().display), isNoAdminError);
+    assert.equal(store.adminLockState(), 'none');
+    assert.deepEqual(store.adminLockIdentities(), []);
   } finally {
     rm(dir);
   }
@@ -245,7 +249,7 @@ test('AC3: a LONE admin field on v2 (either one) is malformed-present → VaultF
   }
 });
 
-test('AC3 (INVERTED, M18 F3 Leg 2 / ruling 10): a v1 NO-admin manager now VALIDATES and unlocks by master + recovery; admin paths fail with the exact ruled VaultStateError; adminPublicKey() is null — the v1 twin of AC2', async () => {
+test('AC3 (INVERTED, M18 F3 Leg 2 / ruling 10): a v1 NO-admin manager now VALIDATES and unlocks by master + recovery; admin paths fail with the exact ruled VaultStateError; adminLockState() is none — the v1 twin of AC2 (state none)', async () => {
   const dir = tmpDir();
   try {
     const fx = await writeManagerFixture(dir, { version: 1, withAdmin: false });
@@ -260,14 +264,15 @@ test('AC3 (INVERTED, M18 F3 Leg 2 / ruling 10): a v1 NO-admin manager now VALIDA
     assert.equal(store.isUnlocked(), true, 'recovery unlocks a no-admin v1 manager');
 
     // The ruled, discriminable no-admin refusal — NOT VaultFormatError, NOT a GCM error.
-    const someAdminPriv = vc.generateAdminKeypair().privateKeyB64;
+    const someAdminPriv = legacy.newAdminKeypair().privateKeyB64;
     assert.throws(() => store.unlockWithAdmin(someAdminPriv), isNoAdminError);
     assert.throws(() => store.openAllWithAdminKey(someAdminPriv), isNoAdminError);
     assert.equal(store.isUnlocked(), true, 'the no-admin refusal never disturbs lock state');
 
-    // null, COERCED — the raw doc field would read back undefined.
-    assert.equal(store.adminPublicKey(), null);
-    assert.notEqual(store.adminPublicKey(), undefined);
+    // a GFADMIN- key takes the same ruled refusal when no symmetric slot exists.
+    assert.throws(() => store.openAllWithAdminKey(vc.generateAdminSecret().display), isNoAdminError);
+    assert.equal(store.adminLockState(), 'none');
+    assert.deepEqual(store.adminLockIdentities(), []);
   } finally {
     rm(dir);
   }
@@ -328,6 +333,10 @@ test('AC3: bundle managerVersion outside {absent, 1, 2} → import error; a lone
     await srcStore.setup({ masterPassword: MASTER });
     srcStore.saveItem('global', { type: 'login', title: 'X', username: 'u', password: 'hunter2' });
     const goodBundle = roundTrip(srcStore.exportVault('global'));
+    // An old-shaped bundle (exported before the change) carries the retired pair; build one by hand.
+    const oldPair = legacy.newAdminKeypair();
+    goodBundle.mrk.admin = legacy.sealToAdminRaw(srcStore.mrk, oldPair.publicKey, 1);
+    goodBundle.adminPublicKeyB64 = oldPair.publicKeyB64;
 
     const store = makeStore(destDir);
     await store.setup({ masterPassword: DEST_MASTER });
@@ -425,7 +434,7 @@ test('AC4: changeMasterPassword / rotateRecovery / rotateAdminKey / recoverMaste
     await store.unlock(NEW_MASTER);
 
     // rotateAdminKey — v2 preserved; the new admin key opens; the old is rejected.
-    const newAdminPriv = await store.rotateAdminKey({ masterPassword: NEW_MASTER });
+    const { adminKey: newAdminPriv } = await store.rotateAdminKey({ masterPassword: NEW_MASTER });
     assert.equal(readManager(dir).version, 2, 'rotateAdminKey preserves version 2');
     store.lockNow();
     store.unlockWithAdmin(newAdminPriv);
@@ -433,7 +442,8 @@ test('AC4: changeMasterPassword / rotateRecovery / rotateAdminKey / recoverMaste
     store.lockNow();
     assert.throws(
       () => store.unlockWithAdmin(fx.admin.privateKeyB64),
-      (e) => e instanceof vs.VaultAuthError
+      isNoAdminError,
+      'the retired key finds no X25519 slot after Replace'
     );
 
     // recoverMasterPassword — from locked, by the current recovery key; v2 preserved;
@@ -473,12 +483,14 @@ test('AC4: the same single-slot rotations on a v1 (setup) manager preserve versi
     store.lockNow();
     await store.unlock(MASTER);
     assert.equal(store.isUnlocked(), true);
-    // v1 rules still hold on the rewritten document: all three slots + pubkey present.
+    // v1 rules still hold on the rewritten document: master, recovery and the symmetric
+    // admin slot present; the retired X25519 pair is gone.
     const m = readManager(dir);
-    for (const slot of ['master', 'recovery', 'admin']) {
+    for (const slot of ['master', 'recovery', 'adminSecret']) {
       assert.ok(m.mrk[slot], `mrk.${slot} present`);
     }
-    assert.equal(typeof m.adminPublicKeyB64, 'string');
+    assert.equal(m.mrk.admin, undefined);
+    assert.equal(m.adminPublicKeyB64, undefined);
   } finally {
     rm(dir);
   }
@@ -490,14 +502,14 @@ test('AC4: rotateAdminKey on a NO-admin v2 manager PROVISIONS from scratch — b
     await writeManagerFixture(dir, { version: 2, withAdmin: false });
     const store = makeStore(dir);
     await store.unlock(MASTER);
-    assert.equal(store.adminPublicKey(), null, 'unprovisioned before');
+    assert.equal(store.adminLockState(), 'none', 'unprovisioned before');
 
-    const adminPriv = await store.rotateAdminKey({ masterPassword: MASTER });
+    const { adminKey: adminPriv } = await store.rotateAdminKey({ masterPassword: MASTER });
     const m = readManager(dir);
     assert.equal(m.version, 2, 'provision preserves version 2');
-    assert.ok(m.mrk.admin && typeof m.mrk.admin.ct === 'string', 'admin seal written');
-    assert.equal(typeof m.adminPublicKeyB64, 'string', 'admin pubkey written (the pair, together)');
-    assert.equal(typeof store.adminPublicKey(), 'string', 'provisioned after');
+    assert.ok(m.mrk.adminSecret && typeof m.mrk.adminSecret.ct === 'string', 'admin envelope written');
+    assert.equal(m.adminPublicKeyB64, undefined, 'no X25519 public key is ever written');
+    assert.equal(store.adminLockState(), 'current', 'provisioned after');
 
     // The freshly provisioned key opens the manager and the vaults (seal at AAD v2).
     store.lockNow();
@@ -538,16 +550,18 @@ test('AC5: export from a NO-admin v2 manager omits the admin fields and stamps m
   }
 });
 
-test('AC5: export from a WITH-admin v1 manager is unchanged apart from managerVersion:1 (admin pair still rides)', async () => {
+test('AC5: export from a v1 manager that HAS an admin key stamps managerVersion:1 and carries NO admin field', async () => {
   const dir = tmpDir();
   try {
     const store = makeStore(dir);
     await store.setup({ masterPassword: MASTER });
+    await store.rotateAdminKey({ masterPassword: MASTER });
     store.saveItem('global', { type: 'login', title: 'X', username: 'u', password: 'hunter2' });
     const bundle = store.exportVault('global');
     assert.equal(bundle.managerVersion, 1);
-    assert.ok(bundle.mrk.admin, 'admin seal present on a with-admin bundle');
-    assert.equal(typeof bundle.adminPublicKeyB64, 'string');
+    assert.equal('admin' in bundle.mrk, false, 'no admin seal in any bundle');
+    assert.equal('adminSecret' in bundle.mrk, false);
+    assert.equal('adminPublicKeyB64' in bundle, false);
   } finally {
     rm(dir);
   }
@@ -571,7 +585,7 @@ test('AC5 (REWORKED, M18 F3 Leg 2 / DD6 — no admin mint): a no-admin v2 bundle
     });
     assert.equal(res.fresh, true);
     assert.equal(store.isUnlocked(), true, 'fresh adopt leaves the profile unlocked');
-    assert.equal('adminPrivateKeyB64' in res, false, 'adopt no longer mints an admin key at all (DD6)');
+    assert.equal('adminKey' in res, false, 'adopt no longer mints an admin key at all (DD6)');
 
     // On-disk version === the bundle's managerVersion (the AC5 probe).
     const m = readManager(freshDir);
@@ -604,7 +618,7 @@ test('AC5 (REWORKED, M18 F3 Leg 2 / DD6 — no admin mint): a no-admin v2 bundle
     reloaded.unlockWithRecovery(res.recoveryKeyDisplay);
     assert.equal(reloaded.isUnlocked(), true);
     // Admin probe fails with the no-admin STATE error, never a GCM auth error.
-    assert.throws(() => reloaded.openAllWithAdminKey(vc.generateAdminKeypair().privateKeyB64), isNoAdminError);
+    assert.throws(() => reloaded.openAllWithAdminKey(legacy.newAdminKeypair().privateKeyB64), isNoAdminError);
   } finally {
     rm(srcDir);
     rm(freshDir);
@@ -650,7 +664,12 @@ test('AC5 (REWORKED, M18 F3 Leg 2 / DD6 — no admin mint): a WITH-admin v2 bund
     await srcStore.unlock(MASTER);
     const bundle = roundTrip(srcStore.exportVault('global'));
     assert.equal(bundle.managerVersion, 2);
-    assert.ok(bundle.mrk.admin, 'with-admin v2 bundle carries the admin pair');
+    assert.equal('admin' in bundle.mrk, false, 'a bundle built now carries no admin pair');
+    // A bundle exported BEFORE the change carried the pair: graft the donor manager's own pair
+    // (shape-valid, never opened) to prove restore still accepts and discards it.
+    const donorManager = readManager(srcDir);
+    bundle.mrk.admin = donorManager.mrk.admin;
+    bundle.adminPublicKeyB64 = donorManager.adminPublicKeyB64;
 
     const store = vs.load(freshDir, { scryptParams: FAST_SCRYPT, listJars: () => [] });
     const res = await store.importVault(bundle, {
@@ -658,7 +677,7 @@ test('AC5 (REWORKED, M18 F3 Leg 2 / DD6 — no admin mint): a WITH-admin v2 bund
       secret: Buffer.from(MASTER, 'utf8'),
       secretKind: 'master'
     });
-    assert.equal('adminPrivateKeyB64' in res, false, "adopt discards the WITH-admin bundle's admin pair too (DD6)");
+    assert.equal('adminKey' in res, false, "adopt discards the WITH-admin bundle's admin pair too (DD6)");
     const m = readManager(freshDir);
     assert.equal(m.version, 2, 'adopted at the bundle managerVersion');
     assert.equal('admin' in m.mrk, false, "the donor bundle's admin pair is NOT carried over — DD6 is unconditional");

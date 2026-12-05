@@ -126,7 +126,7 @@ export function createVaultController({
   // Leg 3 also STASHES the state (`lockState`) so the gesture handler can decide
   // unlock-first-vs-pick, and CONTINUES a mid-unlock flow to the picker.
   let vaultStatePushed = false;
-  /** @type {{ setUp: boolean, unlocked: boolean }} the last-known lock state (stashed). */
+  /** @type {{ setUp: boolean, unlocked: boolean, retiredAdminLock?: boolean }} the last-known lock state (stashed). */
   let lockState = { setUp: false, unlocked: false };
   // Sortie 07: "an MCP session holds vault keys" (own channel `vault-automation-held`; never
   // rides vault-lock-state, whose handler runs the unlock continuations). `heldPushed` guards
@@ -426,13 +426,20 @@ export function createVaultController({
     el.classList.toggle('vault-locked', model.visible && model.state === 'locked');
     el.classList.toggle('vault-unlocked', model.visible && model.state === 'unlocked');
     el.classList.toggle('vault-automation-held', model.automationHeld);
+    el.classList.toggle('vault-retired-lock', model.retiredLock);
     const label = model.automationHeld
       ? 'Vault locked — automation has vault access'
       : model.visible && model.state === 'unlocked'
         ? 'Vault unlocked'
         : 'Vault locked';
     el.setAttribute('aria-label', label);
-    el.title = model.automationHeld ? label : 'Vault';
+    // Mission 25 F1 leg 2: the retired-lock note rides a sibling .sr-only span (never a child, so the
+    // button's accessible name is unchanged) named by aria-describedby; the automation-held title wins.
+    el.setAttribute('aria-describedby', 'vault-indicator-note');
+    el.title = model.automationHeld ? label : model.retiredLock ? 'Vault — admin key uses retired encryption' : 'Vault';
+    if (els.vaultIndicatorNote) {
+      els.vaultIndicatorNote.textContent = model.retiredLock ? 'Admin key uses retired encryption' : '';
+    }
   }
 
   /** Whether the vault is currently locked (squawk 0038's "Lock now" context-menu item
@@ -445,7 +452,11 @@ export function createVaultController({
 
   /** The toolbar vault context-menu opts (Sortie 07): both stashes, spread into pageContextModel. */
   function vaultMenuOpts() {
-    return { vaultLocked: isVaultLocked(), automationHeld };
+    return {
+      vaultLocked: isVaultLocked(),
+      automationHeld,
+      retiredLock: !!lockState.setUp && !!lockState.retiredAdminLock
+    };
   }
 
   /** The vault indicator's context-menu "Lock now" action: the SAME explicit
@@ -478,6 +489,7 @@ export function createVaultController({
   function indicatorAction(action) {
     if (action === 'lock') lockNow();
     else if (action === 'unlock') unlockNow();
+    else if (action === 'review-admin') openVaultPage(); // both lock states (the page explains)
   }
 
   // Right-click → the shared toolbar-mode page-context sheet (squawk 0038, GitHub #113
@@ -641,11 +653,16 @@ export function createVaultController({
   goldfinch.onVaultRequestRotateAdmin(() => {
     openOverlayMenu('vault-stepup', { mode: 'rotate-admin' }, null, 0);
   });
-  // Admin-key rotate-success → open the read-only adminkey-show sheet with the minted { adminPrivateKey }.
+  // Remove admin key (Mission 25 F1 leg 2): page → main (internal-vault-request-remove-admin) → chrome
+  // (here). Same vault-stepup sheet, mode 'remove-admin'; no one-time display afterwards.
+  goldfinch.onVaultRequestRemoveAdmin(() => {
+    openOverlayMenu('vault-stepup', { mode: 'remove-admin' }, null, 0);
+  });
+  // Admin-key rotate-success → open the read-only adminkey-show sheet with the minted { adminKey }.
   // Opened DISMISS-DISABLED so a casual dismiss can't lose the unrecoverable one-time key (Escape/backdrop/
   // blur all inert; only acknowledge closes). The key lives only main → chrome → sheet, never in the page.
-  goldfinch.onVaultAdminKeyShow(({ adminPrivateKey }) => {
-    openOverlayMenu('vault-adminkey-show', { adminPrivateKey }, null, 0, { dismissible: false });
+  goldfinch.onVaultAdminKeyShow(({ adminKey }) => {
+    openOverlayMenu('vault-adminkey-show', { adminKey }, null, 0, { dismissible: false });
   });
   goldfinch.onVaultRequestChangeMaster(() => {
     openOverlayMenu('vault-change-master', [], null, 0);
@@ -693,39 +710,41 @@ export function createVaultController({
   // Subscribe FIRST, then fetch the initial state — so a transition that fires
   // between subscribe and fetch is not lost, and a fresher push always wins over a
   // late init fetch (DD10 freshness contract).
-  goldfinch.onVaultLockState((/** @type {{ setUp: boolean, unlocked: boolean }} */ state) => {
-    vaultStatePushed = true;
-    lockState = state;
-    renderVaultIndicator();
-    // Continue a mid-unlock flow ONLY when we are the tab that raised the unlock
-    // prompt (phase === 'unlocking') and the store is now unlocked — the phase guard
-    // stops an unrelated later unlock (recovery/admin, or another tab) from springing
-    // the picker on a stale tab.
-    if (pendingVaultFlow && pendingVaultFlow.phase === 'unlocking' && state.unlocked) {
-      pendingVaultFlow.phase = 'picking';
-      // `pendingVaultFlow.generate` (AC10) survives the unlock — a Generate row
-      // opened while locked, then routed through Unlock, re-shows on the now-
-      // unlocked full picker rather than being lost.
-      openVaultPicker(pendingVaultFlow);
+  goldfinch.onVaultLockState(
+    (/** @type {{ setUp: boolean, unlocked: boolean, retiredAdminLock?: boolean }} */ state) => {
+      vaultStatePushed = true;
+      lockState = state;
+      renderVaultIndicator();
+      // Continue a mid-unlock flow ONLY when we are the tab that raised the unlock
+      // prompt (phase === 'unlocking') and the store is now unlocked — the phase guard
+      // stops an unrelated later unlock (recovery/admin, or another tab) from springing
+      // the picker on a stale tab.
+      if (pendingVaultFlow && pendingVaultFlow.phase === 'unlocking' && state.unlocked) {
+        pendingVaultFlow.phase = 'picking';
+        // `pendingVaultFlow.generate` (AC10) survives the unlock — a Generate row
+        // opened while locked, then routed through Unlock, re-shows on the now-
+        // unlocked full picker rather than being lost.
+        openVaultPicker(pendingVaultFlow);
+      }
+      // Unlock-to-save continuation (M21 F3 L2, DD1's amendment): a login/card-form
+      // submit into a LOCKED vault held the credential(s) and raised the unlock prompt;
+      // on success START THE DRAIN via advance() — it finalizes the queued captureIds
+      // ONE AT A TIME (via vaultCaptureFinalize), each resolving into a real offer on
+      // the SAME presentation queue as any other, before the next is finalized (AC6).
+      // advance() is idempotent/self-guarding (AC5b) — calling it here even when
+      // `pendingCaptureUnlock` is empty, or repeatedly across unrelated unlock
+      // broadcasts, is a harmless no-op.
+      if (state.unlocked) {
+        // Convert a visible LOCKED prompt in place (AC9; the unlock may have come from any route,
+        // including another window); queued locked heads convert when advance() reaches them.
+        convertShownLocked();
+        if (pendingCaptureUnlock.length > 0 || presentationQueue.length > 0) advance();
+      }
     }
-    // Unlock-to-save continuation (M21 F3 L2, DD1's amendment): a login/card-form
-    // submit into a LOCKED vault held the credential(s) and raised the unlock prompt;
-    // on success START THE DRAIN via advance() — it finalizes the queued captureIds
-    // ONE AT A TIME (via vaultCaptureFinalize), each resolving into a real offer on
-    // the SAME presentation queue as any other, before the next is finalized (AC6).
-    // advance() is idempotent/self-guarding (AC5b) — calling it here even when
-    // `pendingCaptureUnlock` is empty, or repeatedly across unrelated unlock
-    // broadcasts, is a harmless no-op.
-    if (state.unlocked) {
-      // Convert a visible LOCKED prompt in place (AC9; the unlock may have come from any route,
-      // including another window); queued locked heads convert when advance() reaches them.
-      convertShownLocked();
-      if (pendingCaptureUnlock.length > 0 || presentationQueue.length > 0) advance();
-    }
-  });
+  );
   goldfinch
     .getVaultLockState()
-    .then((/** @type {{ setUp: boolean, unlocked: boolean }} */ state) => {
+    .then((/** @type {{ setUp: boolean, unlocked: boolean, retiredAdminLock?: boolean }} */ state) => {
       lockState = state;
       if (!vaultStatePushed) renderVaultIndicator();
     })
@@ -1135,7 +1154,7 @@ export function createVaultController({
   // acknowledge render (opened dismiss-disabled, so the audit acknowledges rather than Escapes it).
   // Same evaluate-seam precedent as leg-5's openVaultAccessKeyShowOverlayForAudit.
   const openVaultAdminKeyShowOverlayForAudit = () =>
-    openOverlayMenu('vault-adminkey-show', { adminPrivateKey: 'ADMIN-PRIVATE-KEY-PLACEHOLDER' }, null, 0, {
+    openOverlayMenu('vault-adminkey-show', { adminKey: 'ADMIN-PRIVATE-KEY-PLACEHOLDER' }, null, 0, {
       dismissible: false
     });
   // M18 F2 L4 (compromise-mode rotation, DD4/DD9): a11y SHEET_STATES hooks for the two

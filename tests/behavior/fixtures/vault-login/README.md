@@ -40,7 +40,7 @@ manager; it refuses an already-set-up dir). It prints a JSON blob to stdout:
   "adminTransportKey": "...",
   "jarAccessSecrets":  { "a": "...", "b": "..." },
   "jarAccessKeyIds":   { "a": "...", "b": "..." },
-  "adminVaultPrivateKeyB64": "...",
+  "adminVaultKey": "GFADMIN-...",
   "recoveryKeyDisplay": "...",
   "fixtureOrigin": "http://127.0.0.1:8099",
   "masterPassword": "..."
@@ -48,7 +48,7 @@ manager; it refuses an already-set-up dir). It prints a JSON blob to stdout:
 ```
 
 Capture these for the run — the transport keys, vault access secrets, admin
-vault private key, recovery key, and master password are returned **exactly
+vault key, recovery key, and master password are returned **exactly
 once**; the transport keys and vault access secrets live on disk only as
 hashes / wrapped envelopes, never in plaintext. Wiring for the run:
 
@@ -56,8 +56,8 @@ hashes / wrapped envelopes, never in plaintext. Wiring for the run:
   test-jar MCP session); **`adminTransportKey`** → `GOLDFINCH_MCP_ADMIN_KEY`.
 - **`jarAccessSecrets.a` / `.b`** are the per-jar vault access secrets presented to
   `vaultUnlock`; **`jarAccessKeyIds`** are the per-envelope key-ids the filesystem
-  step (step 8) enumerates; **`adminVaultPrivateKeyB64`** is the admin vault-unlock
-  key for the admin variant.
+  step (step 8) enumerates; **`adminVaultKey`** (a `GFADMIN-...` key, minted by
+  `rotateAdminKey` after setup) is the admin vault-unlock key for the admin variant.
 - The admin variant also needs `GOLDFINCH_AUTOMATION_ADMIN` set in the app's env.
 
 ## Serve the login page

@@ -52,7 +52,7 @@ export function buildVaultAdminKeyCard(document) {
   const lede = document.createElement('p');
   lede.className = 'vault-adminkey-lede';
   lede.textContent =
-    'This admin key is shown once. Copy it now and store it somewhere safe — it cannot be shown again. It unlocks every vault for automation; any previous admin key no longer works.';
+    'This admin key is shown once. Copy it now and store it somewhere safe — it cannot be shown again. It begins with GFADMIN- and unlocks every vault for automation; any previous admin key no longer works.';
   card.appendChild(lede);
 
   const keyLabel = document.createElement('div');

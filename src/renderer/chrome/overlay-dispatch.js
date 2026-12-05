@@ -43,7 +43,7 @@
  *   handleBookmarkStarActivate: (tab: any) => void,
  *   dispatchSuggestion: (id: string) => void,
  *   handleSuggestionsClosed: (reason: string) => void,
- *   vaultIndicatorAction: (action: 'lock'|'unlock') => void,
+ *   vaultIndicatorAction: (action: 'lock'|'unlock'|'review-admin') => void,
  *   vaultHandleClosed: (payload: { menuType: string, reason: string }) => void,
  *   siteSecurityHandleClosed: (payload: { menuType: string, reason: string }) => void,
  *   bridge: any,
@@ -270,7 +270,9 @@ export function createOverlayDispatch(deps) {
           vaultIndicatorAction('lock');
         } else if (id === 'action:vault-unlock') {
           vaultIndicatorAction('unlock');
-        } // squawk 0038 + Flight 4 Leg 5 HAT fix: anchor never hides (locked↔unlocked only) — no refocus override needed, unlike unpin above
+        } else if (id === 'action:vault-admin-review') {
+          vaultIndicatorAction('review-admin');
+        } // squawk 0038 + Flight 4 Leg 5 HAT fix: anchor never hides (locked↔unlocked only) — no refocus override needed, unlike unpin above; unknown action ids fall through to a no-op
         break;
       }
       case 'tab-context': {

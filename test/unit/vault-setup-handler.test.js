@@ -53,7 +53,7 @@ function makeHarness({ setupResult, setupThrows } = {}) {
     captured.isBuffer = Buffer.isBuffer(buf);
     captured.bytes = Buffer.from(buf).toString('utf8'); // snapshot before zeroize
     if (setupThrows) throw setupThrows;
-    return setupResult || { recoveryKeyDisplay: 'RECOVERY-1234', adminPrivateKeyB64: 'ADMIN-SECRET-B64' };
+    return setupResult || { recoveryKeyDisplay: 'RECOVERY-1234', adminKey: 'ADMIN-SECRET-B64' };
   };
 
   registerOverlayIpc({
@@ -93,7 +93,8 @@ test('valid setup → { ok:true }; Buffer hand-off + BOTH arrays zeroed; sheet c
   assert.equal(chromeSends[0][0], 'vault-recovery-show');
   // The recovery KEY only — the admin key must NEVER be forwarded (F4 deferral).
   assert.deepEqual(chromeSends[0][1], { recoveryKey: 'RECOVERY-1234' });
-  assert.ok(!('adminPrivateKeyB64' in chromeSends[0][1]), 'admin key never leaves main');
+  assert.ok(!('adminKey' in chromeSends[0][1]), 'admin key never leaves main');
+  assert.ok(!('adminKey' in chromeSends[0][1]), 'admin key never leaves main');
   assert.ok(!JSON.stringify(chromeSends[0][1]).includes('ADMIN-SECRET-B64'));
 });
 

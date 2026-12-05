@@ -58,7 +58,8 @@ function makeStore(dir) {
 async function buildFixture() {
   const dir = tmpDir();
   const setup = makeStore(dir);
-  const { adminPrivateKeyB64 } = await setup.setup({ masterPassword: MASTER });
+  await setup.setup({ masterPassword: MASTER });
+  const { adminKey } = await setup.rotateAdminKey({ masterPassword: MASTER });
   setup.saveItem('global', {
     id: 'g1',
     type: 'login',
@@ -87,7 +88,7 @@ async function buildFixture() {
   const work = await setup.mintAccessKey('work', { masterPassword: MASTER });
   const personal = await setup.mintAccessKey('personal', { masterPassword: MASTER });
   setup.lockNow(); // human store locked — the automation path is stateless.
-  return { dir, adminPrivateKeyB64, workSecret: work.secret, personalSecret: personal.secret, setup };
+  return { dir, adminKey, workSecret: work.secret, personalSecret: personal.secret, setup };
 }
 
 // F9 fix (M17 F2 L2): the fake secret-sheet wcId — never a member of `tabs`, so
@@ -216,7 +217,8 @@ test('jar session with its per-jar access key reaches ONLY its own vault (cannot
 test('duplicate item id across vaults: fill/totp refuse to guess; vaultId disambiguates (PR#112 finding 6)', async () => {
   const dir = tmpDir();
   const setup = makeStore(dir);
-  const { adminPrivateKeyB64 } = await setup.setup({ masterPassword: MASTER });
+  await setup.setup({ masterPassword: MASTER });
+  const { adminKey } = await setup.rotateAdminKey({ masterPassword: MASTER });
   // The SAME item id in two vaults (as an identical bundle imported into both would produce),
   // each bound to a DIFFERENT origin + TOTP.
   setup.saveItem('global', {
@@ -242,7 +244,7 @@ test('duplicate item id across vaults: fill/totp refuse to guess; vaultId disamb
     const store = makeStore(dir);
     const fill = makeFill();
     const ctx = createVaultContext({ vaultStore: store, fillDelegate: fill.fn });
-    ctx.unlock('admin', adminPrivateKeyB64);
+    ctx.unlock('admin', adminKey);
     const world = makeWorld(); // wcId 10 = work.example, origin-matching the work 'dup'
 
     // Bare itemId is AMBIGUOUS across the two unlocked vaults → refuse (never guess).
@@ -320,7 +322,8 @@ test("revoking a live session's access key drops its vault on the NEXT op (PR#11
 test('rotating the admin key drops a live ADMIN session on the NEXT op (finding 2)', async () => {
   const dir = tmpDir();
   const setup = makeStore(dir);
-  const { adminPrivateKeyB64 } = await setup.setup({ masterPassword: MASTER });
+  await setup.setup({ masterPassword: MASTER });
+  const { adminKey } = await setup.rotateAdminKey({ masterPassword: MASTER });
   setup.saveItem('global', {
     id: 'g1',
     type: 'login',
@@ -332,13 +335,13 @@ test('rotating the admin key drops a live ADMIN session on the NEXT op (finding 
   try {
     const store = makeStore(dir);
     const ctx = createVaultContext({ vaultStore: store, fillDelegate: makeFill().fn });
-    ctx.unlock('admin', adminPrivateKeyB64);
+    ctx.unlock('admin', adminKey);
     assert.ok(ctx.list().length >= 1, 'the admin session lists items while the admin key is valid');
 
-    // Rotate the admin key — manager.adminPublicKeyB64 is overwritten.
+    // Replace the admin key — the symmetric slot gets a fresh keyId.
     await setup.rotateAdminKey({ masterPassword: MASTER });
 
-    // The live admin session (keyed to the OLD admin pubkey) is dropped on its next op.
+    // The live admin session (keyed to the OLD lock identity) is dropped on its next op.
     assert.deepEqual(ctx.list(), [], 'the rotated-out admin session no longer lists');
   } finally {
     rm(dir);
@@ -350,7 +353,7 @@ test('admin session with the admin private key reaches EVERY vault (seal-to-all)
   try {
     const store = makeStore(fx.dir);
     const ctx = createVaultContext({ vaultStore: store, fillDelegate: makeFill().fn });
-    const res = ctx.unlock('admin', fx.adminPrivateKeyB64);
+    const res = ctx.unlock('admin', fx.adminKey);
     assert.deepEqual(res.unlocked.slice().sort(), ['global', 'personal', 'work']);
     const rows = ctx.list();
     assert.deepEqual(rows.map((r) => r.id).sort(), ['g1', 'p1', 'w1']);
@@ -386,7 +389,7 @@ test('vaultList is metadata-only — origin/username/hasTotp/vaultId/id/title, N
   try {
     const store = makeStore(fx.dir);
     const ctx = createVaultContext({ vaultStore: store, fillDelegate: makeFill().fn });
-    ctx.unlock('admin', fx.adminPrivateKeyB64);
+    ctx.unlock('admin', fx.adminKey);
     const rows = ctx.list();
     const work = rows.find((r) => r.id === 'w1');
     assert.deepEqual(Object.keys(work).sort(), ['hasTotp', 'id', 'origin', 'title', 'username', 'vaultId']);
@@ -417,7 +420,7 @@ test('vaultTotp returns ONLY the current code for a named unlocked TOTP item (no
     assert.match(expected, /^\d{6}$/);
     // an item with no TOTP → code null; the secret never appears.
     ctx.zeroize();
-    ctx.unlock('admin', fx.adminPrivateKeyB64);
+    ctx.unlock('admin', fx.adminKey);
     assert.deepEqual(ctx.totp('g1'), { id: 'g1', code: null });
     assert.equal(JSON.stringify(ctx.totp('w1')).includes(TOTP_SECRET), false);
   } finally {
@@ -567,7 +570,7 @@ test('vaultFill on the secret sheet is refused with automation: secret-sheet —
     const fill = makeFill();
     const world = makeWorld();
     const ctx = createVaultContext({ vaultStore: store, fillDelegate: fill.fn });
-    ctx.unlock('admin', fx.adminPrivateKeyB64);
+    ctx.unlock('admin', fx.adminKey);
     assert.throws(
       () => ctx.fill('admin', { wcId: SHEET_WCID, itemId: 'g1' }, fillDeps(world)),
       /automation: secret-sheet/,
@@ -613,7 +616,7 @@ test('vaultAnswerAuth on the secret sheet is refused with automation: secret-she
       },
       getPendingChallenge: () => ({ wcId: SHEET_WCID, host: 'x', port: null, realm: 'r', url: 'file://sheet' })
     });
-    ctx.unlock('admin', fx.adminPrivateKeyB64);
+    ctx.unlock('admin', fx.adminKey);
     assert.throws(
       () => ctx.answerAuth('admin', { wcId: SHEET_WCID, itemId: 'g1' }, fillDeps(world)),
       /automation: secret-sheet/,
@@ -785,7 +788,7 @@ test('one-way coupling: an MCP unlock NEVER changes the vault-store human lock s
     ctx.unlock('work', fx.workSecret);
     assert.equal(store.isUnlocked(), false, 'a jar automation unlock leaves the human store locked');
     ctx.zeroize();
-    ctx.unlock('admin', fx.adminPrivateKeyB64);
+    ctx.unlock('admin', fx.adminKey);
     assert.equal(
       store.isUnlocked(),
       false,
@@ -821,7 +824,7 @@ test('openAllWithAdminKey opens every vault into FRESH buffers with NO singleton
   const fx = await buildFixture();
   try {
     const store = makeStore(fx.dir);
-    const map = store.openAllWithAdminKey(fx.adminPrivateKeyB64);
+    const map = store.openAllWithAdminKey(fx.adminKey);
     assert.deepEqual([...map.keys()].sort(), ['global', 'personal', 'work']);
     for (const buf of map.values()) assert.ok(Buffer.isBuffer(buf) && buf.length === 32);
     // No singleton mutation: the store stays locked and its human key cache is empty.
@@ -879,7 +882,7 @@ test('deriveAuditDetail NEVER emits a secret for vault ops (both accessKey types
   try {
     // vaultUnlock: neither the per-jar access secret nor the admin private key appears.
     assert.equal(deriveAuditDetail('vaultUnlock', { accessKey: fx.workSecret }), null);
-    assert.equal(deriveAuditDetail('vaultUnlock', { accessKey: fx.adminPrivateKeyB64 }), null);
+    assert.equal(deriveAuditDetail('vaultUnlock', { accessKey: fx.adminKey }), null);
     // vaultList: nothing.
     assert.equal(deriveAuditDetail('vaultList', {}), null);
     // vaultFill / vaultTotp: the item id only — never a credential.
@@ -888,12 +891,12 @@ test('deriveAuditDetail NEVER emits a secret for vault ops (both accessKey types
     for (const op of ['vaultUnlock', 'vaultList', 'vaultTotp', 'vaultFill']) {
       const detail = deriveAuditDetail(op, {
         accessKey: fx.workSecret,
-        adminKey: fx.adminPrivateKeyB64,
+        adminKey: fx.adminKey,
         itemId: 'w1',
         wcId: 10
       });
       const s = String(detail);
-      for (const secret of [fx.workSecret, fx.adminPrivateKeyB64, 'wpass', TOTP_SECRET]) {
+      for (const secret of [fx.workSecret, fx.adminKey, 'wpass', TOTP_SECRET]) {
         assert.equal(s.includes(secret), false, op + ' audit detail must not leak ' + secret);
       }
     }
@@ -909,18 +912,18 @@ test('deriveAuditDetail NEVER emits a secret for vault ops (both accessKey types
       origin: 'https://work.example',
       password: 'wpass',
       accessKey: fx.workSecret,
-      adminKey: fx.adminPrivateKeyB64,
+      adminKey: fx.adminKey,
       totp: TOTP_SECRET,
-      unlocked: [fx.workSecret, fx.adminPrivateKeyB64]
+      unlocked: [fx.workSecret, fx.adminKey]
     });
     for (const op of ['vaultUnlock', 'vaultList', 'vaultTotp', 'vaultFill']) {
       const detail = deriveAuditDetail(
         op,
-        { accessKey: fx.workSecret, adminKey: fx.adminPrivateKeyB64, itemId: 'w1', wcId: 10 },
+        { accessKey: fx.workSecret, adminKey: fx.adminKey, itemId: 'w1', wcId: 10 },
         hostile
       );
       const s = String(detail);
-      for (const secret of [fx.workSecret, fx.adminPrivateKeyB64, 'wpass', TOTP_SECRET]) {
+      for (const secret of [fx.workSecret, fx.adminKey, 'wpass', TOTP_SECRET]) {
         assert.equal(s.includes(secret), false, op + ' result-aware audit detail must not leak ' + secret);
       }
     }
@@ -1070,7 +1073,7 @@ test('answerAuth ambiguous item id (same id in two unlocked vaults, no vaultId) 
     const store = makeStore(fx.dir);
     const aw = makeAnswerWorld();
     const ctx = createVaultContext({ vaultStore: store, fillDelegate: makeFill().fn, ...aw.deps });
-    ctx.unlock('admin', fx.adminPrivateKeyB64);
+    ctx.unlock('admin', fx.adminKey);
     const res = ctx.answerAuth('admin', { wcId: 10, itemId: 'w1' }, fillDeps(aw.world));
     assert.deepEqual(res, { answered: false, reason: 'ambiguous' });
     assert.equal(aw.answers.length, 0);
@@ -1231,10 +1234,10 @@ test('onHeldChange fires only on the ctx empty<->non-empty flip (admin multi-vau
     assert.deepEqual(events, [], 'a failed unlock does not fire');
     ctx.zeroize();
     assert.deepEqual(events, [], 'zeroize on an empty ctx does not fire');
-    ctx.unlock('admin', fx.adminPrivateKeyB64);
+    ctx.unlock('admin', fx.adminKey);
     assert.ok(ctx.heldIds().length >= 3);
     assert.deepEqual(events, [true], 'an admin unlock opening N vaults flips exactly once');
-    ctx.unlock('admin', fx.adminPrivateKeyB64);
+    ctx.unlock('admin', fx.adminKey);
     assert.deepEqual(events, [true], 're-unlocking held vaults does not fire');
     ctx.zeroize();
     assert.deepEqual(events, [true, false]);

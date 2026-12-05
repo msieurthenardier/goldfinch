@@ -59,6 +59,7 @@ const IDS = {
   automationIndicator: 'automation-indicator',
   automationIndicatorBadge: 'automation-indicator-badge',
   vaultIndicator: 'vault-indicator',
+  vaultIndicatorNote: 'vault-indicator-note',
   zoomControl: 'zoom-control',
   zoomOut: 'zoom-out',
   zoomIn: 'zoom-in',

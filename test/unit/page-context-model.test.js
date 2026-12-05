@@ -244,6 +244,29 @@ test('toolbar mode "vault" (Sortie 07): locked + automationHeld offers note + [U
   assert.deepEqual(pageContextModel(null, v), [lock]);
 });
 
+test('toolbar mode "vault" (Mission 25 F1 leg 2): retiredLock prepends note + Review admin key… + separator in both lock states; absent it the model is byte-identical', () => {
+  const v = /** @type {any} */ ('vault');
+  const lead = [
+    { type: 'note', text: 'Admin key uses retired encryption' },
+    { type: 'item', id: 'action:vault-admin-review', label: 'Review admin key…' },
+    { type: 'separator' }
+  ];
+  const lock = { type: 'item', id: 'action:vault-lock', label: 'Lock now' };
+  const unlock = { type: 'item', id: 'action:vault-unlock', label: 'Unlock now' };
+  assert.deepEqual(pageContextModel(null, v, { vaultLocked: false, retiredLock: true }), [...lead, lock]);
+  assert.deepEqual(pageContextModel(null, v, { vaultLocked: true, retiredLock: true }), [...lead, unlock]);
+  assert.deepEqual(pageContextModel(null, v, { vaultLocked: true, automationHeld: true, retiredLock: true }), [
+    ...lead,
+    { type: 'note', text: 'Automation has vault access' },
+    { type: 'separator' },
+    unlock,
+    { type: 'item', id: 'action:vault-lock', label: 'End automation access' }
+  ]);
+  // retiredLock false / absent: exactly today's models.
+  assert.deepEqual(pageContextModel(null, v, { vaultLocked: false, retiredLock: false }), [lock]);
+  assert.deepEqual(pageContextModel(null, v, { vaultLocked: true }), [unlock]);
+});
+
 // Squawk 0175 drift guard: the vault indicator's automation-held label must
 // contain the right-click menu note's text (case-insensitive).
 test('vault indicator automation-held label contains the menu note text (squawk 0175)', () => {

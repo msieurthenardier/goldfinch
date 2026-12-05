@@ -73,6 +73,9 @@ contextBridge.exposeInMainWorld('menuOverlay', {
   // password) is a Uint8Array, NEVER sendActivated. Returns { ok }; false re-prompts (wrong master
   // password), true closes it (main mints the new admin keypair + opens vault-adminkey-show).
   rotateAdminKey: (payload) => ipcRenderer.invoke('menu-overlay:vault-rotate-admin', payload),
+  // Mission 25 F1 leg 2: the vault-stepup sheet's REMOVE-ADMIN-KEY channel (mode 'remove-admin').
+  // Same shape as rotateAdminKey; returns { ok, reason? }; true closes the sheet, no key display.
+  removeAdminKey: (payload) => ipcRenderer.invoke('menu-overlay:vault-remove-admin', payload),
   // M12 F4 Leg 2 (key-rotation): the vault-change-master sheet's TWO-SECRET channel — `oldSecret` +
   // `newSecret` are Uint8Arrays (the confirm check is renderer-side), NEVER sendActivated. Returns
   // { ok }; false re-prompts (wrong old password), true closes it.

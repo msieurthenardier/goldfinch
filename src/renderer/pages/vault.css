@@ -265,6 +265,18 @@ main {
   margin: 0 0 10px;
 }
 
+/* Admin-key status line (Mission 25 F1 leg 2): the retired-lock warning reads in the danger hue
+   (#f28b82 on the page background, 6.88:1; same hue as the indicator's dot). */
+.vault-admin-status {
+  color: var(--fg-dim);
+  font-size: 13px;
+  line-height: 1.4;
+  margin: 0 0 10px;
+}
+.vault-admin-status.warn {
+  color: #f28b82;
+}
+
 /* ── Shared button ── */
 /* ── Shared text button — mirrors the //settings button system: a gold-filled PRIMARY
    (settings.css .settings-btn / #home-page-save) + a dark, gold-hover-outline SECONDARY

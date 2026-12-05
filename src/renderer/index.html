@@ -250,7 +250,10 @@
            buildVaultIndicatorModel — never a cache. NOT a pinnable item
            (applyToolbarPins must never touch it). Left-click (M21 F4 L1, squawk 0099):
            locked → raise the vault-unlock sheet; unlocked → open goldfinch://vault.
-           Right-click keeps the "Lock now" toolbar-mode context menu. -->
+           Right-click keeps the "Lock now" toolbar-mode context menu.
+           Mission 25 F1 leg 2: .vault-retired-lock (a warning dot) while the vault still holds a
+           retired X25519 admin lock; its accessible note is the sibling #vault-indicator-note
+           (aria-describedby, never a child, so the button's name is unchanged). -->
       <button id="vault-indicator" class="icon-btn hidden" type="button" title="Vault" aria-label="Vault locked">
         <svg
           class="tb-glyph vault-glyph-locked"
@@ -285,6 +288,7 @@
           <path d="M7 11V7a5 5 0 0 1 9.9-1" />
         </svg>
       </button>
+      <span id="vault-indicator-note" class="sr-only"></span>
       <button
         id="automation-indicator"
         class="icon-btn hidden"

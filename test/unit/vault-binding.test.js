@@ -16,6 +16,7 @@ const vc = require('../../src/main/vault/vault-crypto');
 const vs = require('../../src/main/vault/vault-store');
 const { mapVaultSheetError, ...sheetErrors } = require('../../src/main/vault/vault-sheet-errors');
 const oracle = require('../helpers/vault-oracle');
+const legacyOracle = require('../helpers/vault-admin-legacy-oracle');
 const { maskComments, findMatchingBracket, collectSources } = require('../helpers/source-scan');
 
 const FAST = { algo: 'scrypt', N: 2 ** 12, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
@@ -76,18 +77,22 @@ test('encryptItems / decryptItems take version and id with no defaults', () => {
   assert.deepEqual(vc.decryptItems(blob, key, 1, 'other'), []);
 });
 
-test('the six manager-envelope functions require a version', async () => {
+test('the manager-envelope functions require a version', async () => {
   const key = vc.newVaultKey();
   const rec = vc.generateRecoveryKey();
-  const admin = vc.generateAdminKeypair();
+  const admin = legacyOracle.newAdminKeypair();
+  const adminSecret = vc.generateAdminSecret();
   const master = await vc.wrapMaster(key, 'pw', { version: 1, params: FAST });
   const recEnv = vc.wrapRecovery(key, rec.material, { version: 1 });
-  const adm = vc.sealToAdmin(key, admin.publicKey, { version: 1 });
+  const adm = legacyOracle.sealToAdminRaw(key, admin.publicKey, 1);
+  const symEnv = vc.wrapAdminSecret(key, adminSecret.secret, 'admin-0123456789abcdef', { version: 1 });
   await assert.rejects(vc.wrapMaster(key, 'pw', { params: FAST }), vc.VaultFormatError);
   await assert.rejects(vc.unwrapMaster(master, 'pw', { params: FAST }), vc.VaultFormatError);
   assert.throws(() => vc.wrapRecovery(key, rec.material, {}), vc.VaultFormatError);
   assert.throws(() => vc.unwrapRecovery(recEnv, rec.material, {}), vc.VaultFormatError);
-  assert.throws(() => vc.sealToAdmin(key, admin.publicKey, {}), vc.VaultFormatError);
+  assert.throws(() => vc.wrapAdminSecret(key, adminSecret.secret, 'admin-0123456789abcdef', {}), vc.VaultFormatError);
+  assert.throws(() => vc.unwrapAdminSecret(symEnv, adminSecret.secret, {}), vc.VaultFormatError);
+  assert.throws(() => vc.wrapAdminSecret(key, adminSecret.secret, 'admin-0123456789abcdef'), vc.VaultFormatError);
   assert.throws(() => vc.openAdminSeal(adm, admin.privateKey, {}), vc.VaultFormatError);
   assert.throws(() => vc.wrapRecovery(key, rec.material), vc.VaultFormatError, 'no opts at all');
 });

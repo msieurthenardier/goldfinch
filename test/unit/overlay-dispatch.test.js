@@ -505,6 +505,15 @@ describe("case 'page-context'", () => {
     h.overlay.dispatchActivation({ menuType: 'page-context', id: 'action:vault-unlock' });
     assert.deepEqual(h.calls.vaultIndicatorAction, ['unlock']);
   });
+
+  test("'action:vault-admin-review' routes 'review-admin' through vaultIndicatorAction (Mission 25 F1 leg 2); an unknown vault action id routes nothing", () => {
+    const h = setup({ pageCtxState: { wcId: 7, params: {} } });
+    h.overlay.dispatchActivation({ menuType: 'page-context', id: 'action:vault-admin-review' });
+    assert.deepEqual(h.calls.vaultIndicatorAction, ['review-admin']);
+    h.overlay.dispatchActivation({ menuType: 'page-context', id: 'action:vault-admin-review-extra' });
+    h.overlay.dispatchActivation({ menuType: 'page-context', id: 'action:vault-bogus' });
+    assert.deepEqual(h.calls.vaultIndicatorAction, ['review-admin']);
+  });
 });
 
 // ---------------------------------------------------------------------------

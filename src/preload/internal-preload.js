@@ -917,6 +917,10 @@ if (INTERNAL_ORIGINS.has(location.origin)) {
      * vault-adminkey-show sheet). M12 F4 Leg 3. */
     requestRotateAdmin: () => ipcRenderer.invoke('internal-vault-request-rotate-admin'),
 
+    /** Request the REMOVE admin-key sheet (the chrome-owned vault-stepup card, mode 'remove-admin'; a
+     * master-password step-up; nothing is shown afterwards). Mission 25 F1 leg 2. */
+    requestRemoveAdmin: () => ipcRenderer.invoke('internal-vault-request-remove-admin'),
+
     /** Request the master-password CHANGE sheet (chrome-owned vault-change-master card: old +
      * new + confirm; the old password is the step-up). */
     requestChangeMaster: () => ipcRenderer.invoke('internal-vault-request-change-master'),

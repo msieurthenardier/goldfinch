@@ -175,10 +175,11 @@ test('report surface end-to-end: a rotation WITH revocations renders the admin r
       getAutoLockMinutes: () => 10,
       listJars: () => JARS
     });
-    // A v1 admin-provisioned profile with items in global + personal and a minted
+    // A v1 profile with an admin key minted with items in global + personal and a minted
     // access key on EACH (the checkpoint-7 fixture, plus the GLOBAL_ID target the
     // store suite pins — its display label must resolve like any jar's).
     await store.setup({ masterPassword: OLD_MASTER });
+    await store.rotateAdminKey({ masterPassword: OLD_MASTER }); // setup mints no admin lock any more
     store.saveItem('global', loginItem({ id: 'g1' }));
     store.saveItem('personal', loginItem({ id: 'p1' }));
     await store.mintAccessKey('global', { masterPassword: OLD_MASTER });

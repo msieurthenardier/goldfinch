@@ -82,6 +82,7 @@ const {
   VAULT_COMPROMISE_ROTATE_CONFIG,
   VAULT_ROTATE_RECOVERY_CONFIG,
   VAULT_ROTATE_ADMIN_KEY_CONFIG,
+  VAULT_REMOVE_ADMIN_KEY_CONFIG,
   VAULT_CHANGE_MASTER_CONFIG,
   VAULT_RECOVER_CONFIG
 } = require('./vault/vault-sheet-errors');
@@ -1626,8 +1627,8 @@ registerOverlayIpc({
   // zeroizable Buffer master password (the widened :389 guard). Broadcasts the lock-state
   // AFTER a successful setup (setup() sets the MRK directly, not via _installMrk's
   // onUnlock, so the transition would otherwise not project to the chrome indicator /
-  // the vault page). Returns setup's { recoveryKeyDisplay, adminPrivateKeyB64 } UNCHANGED;
-  // the handler forwards ONLY the recovery key to chrome (admin key deferred to F4).
+  // the vault page). Returns setup's { recoveryKeyDisplay } UNCHANGED
+  // (setup no longer mints an admin key); the handler forwards it to chrome.
   vaultSetup: async (buf) => {
     const res = await getVaultStore().setup({ masterPassword: buf });
     broadcastVaultLockState();
@@ -1733,15 +1734,28 @@ registerOverlayIpc({
   // NON-SECRET reason — same second-wall reachability as vaultRotateRecovery (a compromise
   // rotation's re-key gate rising during the step-up derive makes _writeManager throw
   // VaultBusyError). Other errors still propagate (the handler still dual-zeroizes).
-  // rotateAdminKey returns the NEW one-time admin private key — forwarded to
+  // rotateAdminKey returns the NEW one-time admin key — forwarded to
   // the chrome vault-adminkey-show sheet (never the invoke reply, never the page).
   vaultRotateAdminKey: async (buf) => {
     try {
-      const adminPrivateKeyB64 = await getVaultStore().rotateAdminKey({ masterPassword: buf });
-      return { ok: true, adminPrivateKeyB64 };
+      const { adminKey } = await getVaultStore().rotateAdminKey({ masterPassword: buf });
+      return { ok: true, adminKey };
     } catch (e) {
       // M18 F3 L1 (DD9): routed through the extracted mapper — VAULT_ROTATE_ADMIN_KEY_CONFIG.
       const mapped = mapVaultSheetError(e, VAULT_ROTATE_ADMIN_KEY_CONFIG);
+      if (mapped !== null) return mapped;
+      throw e;
+    }
+  },
+  // Mission 25 F1 leg 2: the vault-stepup sheet's REMOVE-ADMIN-KEY delegate, beside Replace. Same
+  // step-up and error mapping ({ ok:false } for a wrong master password, 'busy' for the re-key gate);
+  // the handler broadcasts on success.
+  vaultRemoveAdminKey: async (buf) => {
+    try {
+      await getVaultStore().removeAdminKey({ masterPassword: buf });
+      return { ok: true };
+    } catch (e) {
+      const mapped = mapVaultSheetError(e, VAULT_REMOVE_ADMIN_KEY_CONFIG);
       if (mapped !== null) return mapped;
       throw e;
     }

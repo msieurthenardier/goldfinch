@@ -78,7 +78,8 @@ const KEY_BYTES = 32; // AES-256 + the vault key are both 256-bit.
 // HKDF `info` labels — domain separation between the recovery and access grants.
 const HKDF_RECOVERY_INFO = Buffer.from('gfvault/recovery/v1', 'utf8');
 const HKDF_ACCESS_INFO = Buffer.from('gfvault/access/v1', 'utf8');
-const HKDF_ADMIN_INFO = Buffer.from('gfvault/admin-seal/v1', 'utf8');
+const HKDF_ADMIN_INFO = Buffer.from('gfvault/admin-seal/v1', 'utf8'); // retired X25519 lock (read path only)
+const HKDF_ADMIN_SECRET_INFO = Buffer.from('gfvault/admin-secret/v1', 'utf8');
 
 // Reserved plaintext key-ids for the singleton envelope types.
 const KEYID_MASTER = 'master';
@@ -89,7 +90,9 @@ const KEYID_ADMIN = 'admin-pub';
 const TYPE_MASTER = 'scrypt';
 const TYPE_RECOVERY = 'hkdf-recovery';
 const TYPE_ACCESS = 'hkdf-access';
-const TYPE_ADMIN = 'x25519';
+const TYPE_ADMIN = 'x25519'; // retired lock: read path only (no production writer exists)
+const TYPE_ADMIN_SECRET = 'hkdf-admin';
+const ADMIN_SECRET_PREFIX = 'GFADMIN-';
 
 // ---------------------------------------------------------------------------
 // Typedefs
@@ -518,37 +521,55 @@ function unwrapAccess(env, accessSecret) {
 }
 
 /**
- * Seal the vault key to an admin X25519 public key. Generates an ephemeral
- * keypair, does ECDH, derives the wrapping key via HKDF, and stores the ephemeral
- * PUBLIC key as `epk` (SPKI-DER, base64) so `openAdminSeal` can reconstruct it.
- * Only the admin private key opens the result.
+ * Wrap the vault key (the MRK) under an HKDF-derived admin secret (256 random bits).
+ * The envelope's `keyId` is assigned at mint (`admin-<16 hex>`) and doubles as the
+ * rotation marker.
  * @param {Buffer} vaultKey
- * @param {crypto.KeyObject} adminPublicKey  an X25519 public KeyObject.
+ * @param {Buffer} adminSecret  the 32 secret bytes.
+ * @param {string} keyId
  * @param {Object} opts
  * @param {number} opts.version  the document's own version — required, no default.
+ * @param {Buffer} [opts.salt]
  * @returns {Envelope}
  */
-function sealToAdmin(vaultKey, adminPublicKey, opts) {
+function wrapAdminSecret(vaultKey, adminSecret, keyId, opts) {
   const version = /** @type {number} */ (opts?.version);
-  assertVersionArg(version, 'sealToAdmin');
-  const eph = crypto.generateKeyPairSync('x25519');
-  const shared = crypto.diffieHellman({ privateKey: eph.privateKey, publicKey: adminPublicKey });
-  const salt = crypto.randomBytes(16);
-  const wrappingKey = deriveHkdfKey(shared, salt, HKDF_ADMIN_INFO);
-  const epk = eph.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
-  const blob = wrapVaultKey(vaultKey, wrappingKey, envelopeAad(KEYID_ADMIN, TYPE_ADMIN, version));
-  return { keyId: KEYID_ADMIN, type: TYPE_ADMIN, salt: salt.toString('base64'), epk, ...blob };
+  assertVersionArg(version, 'wrapAdminSecret');
+  if (typeof keyId !== 'string' || keyId.length === 0) {
+    throw new VaultFormatError('admin envelope: keyId must be a non-empty string');
+  }
+  const salt = opts.salt ?? crypto.randomBytes(16);
+  const wrappingKey = deriveHkdfKey(adminSecret, salt, HKDF_ADMIN_SECRET_INFO);
+  const blob = wrapVaultKey(vaultKey, wrappingKey, envelopeAad(keyId, TYPE_ADMIN_SECRET, version));
+  return { keyId, type: TYPE_ADMIN_SECRET, salt: salt.toString('base64'), ...blob };
 }
 
 /**
- * Open an admin seal with the admin X25519 private key.
+ * Open an admin-secret envelope with the secret's 32 bytes.
  * @param {Envelope} env
- * @param {crypto.KeyObject} adminPrivateKey  an X25519 private KeyObject.
+ * @param {Buffer} adminSecret
  * @param {Object} opts
  * @param {number} opts.version  the document's own version — required, no default.
  * @returns {Buffer}
  */
-function openAdminSeal(env, adminPrivateKey, opts) {
+function unwrapAdminSecret(env, adminSecret, opts) {
+  const version = /** @type {number} */ (opts?.version);
+  assertVersionArg(version, 'unwrapAdminSecret');
+  if (typeof env.salt !== 'string') throw new VaultFormatError('admin envelope: missing salt');
+  const wrappingKey = deriveHkdfKey(adminSecret, Buffer.from(env.salt, 'base64'), HKDF_ADMIN_SECRET_INFO);
+  return unwrapVaultKey(env, wrappingKey, envelopeAad(env.keyId, env.type, version));
+}
+
+/**
+ * Open a retired X25519 admin seal with the admin private key. Permanent read path: an
+ * admin key minted before the symmetric admin secret keeps working until replaced.
+ * @param {Envelope} env
+ * @param {crypto.KeyObject} x25519PrivateKey  an X25519 private KeyObject.
+ * @param {Object} opts
+ * @param {number} opts.version  the document's own version — required, no default.
+ * @returns {Buffer}
+ */
+function openAdminSeal(env, x25519PrivateKey, opts) {
   const version = /** @type {number} */ (opts?.version);
   assertVersionArg(version, 'openAdminSeal');
   if (typeof env.epk !== 'string') throw new VaultFormatError('admin envelope: missing epk');
@@ -561,7 +582,7 @@ function openAdminSeal(env, adminPrivateKey, opts) {
   }
   let shared;
   try {
-    shared = crypto.diffieHellman({ privateKey: adminPrivateKey, publicKey: ephPub });
+    shared = crypto.diffieHellman({ privateKey: x25519PrivateKey, publicKey: ephPub });
   } catch (err) {
     throw new VaultAuthError(`admin seal: ECDH failed (${/** @type {Error} */ (err).message})`);
   }
@@ -676,33 +697,37 @@ function generateAccessKey() {
 }
 
 /**
- * Generate an admin X25519 keypair. Returns the KeyObjects plus their SPKI/PKCS8
- * base64 exports — the public half goes in manager metadata; the private half is
- * operator-held (ownership/persistence is Leg 2's concern, not this module's).
- * @returns {{
- *   publicKey: crypto.KeyObject,
- *   privateKey: crypto.KeyObject,
- *   publicKeyB64: string,
- *   privateKeyB64: string
- * }}
+ * Generate an admin secret: 32 random bytes and the operator-held display string
+ * `GFADMIN-` + unpadded upper-case base32 in hyphen-separated groups of 5.
+ * @returns {{ secret: Buffer, display: string }}
  */
-function generateAdminKeypair() {
-  const { publicKey, privateKey } = crypto.generateKeyPairSync('x25519');
-  return {
-    publicKey,
-    privateKey,
-    publicKeyB64: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
-    privateKeyB64: privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64')
-  };
+function generateAdminSecret() {
+  const secret = crypto.randomBytes(32);
+  return { secret, display: ADMIN_SECRET_PREFIX + groupBase32(base32Encode(secret), 5) };
 }
 
 /**
- * Reconstruct an admin PUBLIC KeyObject from its SPKI-DER base64 export.
- * @param {string} b64
- * @returns {crypto.KeyObject}
+ * True exactly when `s` is a string starting `GFADMIN-` (any case).
+ * @param {unknown} s
+ * @returns {boolean}
  */
-function importAdminPublicKey(b64) {
-  return crypto.createPublicKey({ key: Buffer.from(b64, 'base64'), format: 'der', type: 'spki' });
+function isAdminSecretString(s) {
+  return typeof s === 'string' && s.slice(0, ADMIN_SECRET_PREFIX.length).toUpperCase() === ADMIN_SECRET_PREFIX;
+}
+
+/**
+ * Parse an admin-secret display string to a fresh 32-byte Buffer. Tolerant of case,
+ * spaces and hyphens after the prefix.
+ * @param {string} display
+ * @returns {Buffer}
+ */
+function parseAdminSecret(display) {
+  if (!isAdminSecretString(display)) throw new VaultFormatError('admin key: missing GFADMIN- prefix');
+  const secret = base32Decode(display.slice(ADMIN_SECRET_PREFIX.length));
+  if (secret.length !== 32) {
+    throw new VaultFormatError(`admin key: expected 32 bytes of secret, got ${secret.length}`);
+  }
+  return secret;
 }
 
 /**
@@ -1029,15 +1054,22 @@ module.exports = {
   unwrapRecovery,
   wrapAccess,
   unwrapAccess,
-  sealToAdmin,
+  wrapAdminSecret,
+  unwrapAdminSecret,
   openAdminSeal,
   // key / identifier generation
   generateRecoveryKey,
   parseRecoveryKey,
   generateAccessKey,
-  generateAdminKeypair,
-  importAdminPublicKey,
+  generateAdminSecret,
+  parseAdminSecret,
+  isAdminSecretString,
   importAdminPrivateKey,
+  HKDF_ADMIN_SECRET_INFO,
+  KEYID_ADMIN, // retired X25519 lock: constants for the read path and its drift guard
+  TYPE_ADMIN,
+  TYPE_ADMIN_SECRET,
+  ADMIN_SECRET_PREFIX,
   // base32 helpers (shared)
   base32Decode,
   // serialization

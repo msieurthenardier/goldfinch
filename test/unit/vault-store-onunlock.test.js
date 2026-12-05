@@ -36,7 +36,8 @@ test('onUnlock fires from _installMrk for master, recovery, AND admin unlock', a
   const dir = tmpDir();
   try {
     const setupStore = makeStore(dir);
-    const { recoveryKeyDisplay, adminPrivateKeyB64 } = await setupStore.setup({ masterPassword: MASTER });
+    const { recoveryKeyDisplay } = await setupStore.setup({ masterPassword: MASTER });
+    const { adminKey } = await setupStore.rotateAdminKey({ masterPassword: MASTER });
 
     let calls = 0;
     const s = makeStore(dir, {
@@ -55,8 +56,8 @@ test('onUnlock fires from _installMrk for master, recovery, AND admin unlock', a
     assert.equal(s.isUnlocked(), true);
     assert.equal(calls, 2, 'recovery unlock fires onUnlock');
 
-    // (c) admin private key
-    s.unlockWithAdmin(adminPrivateKeyB64);
+    // (c) admin key
+    s.unlockWithAdmin(adminKey);
     assert.equal(s.isUnlocked(), true);
     assert.equal(calls, 3, 'admin unlock fires onUnlock');
   } finally {

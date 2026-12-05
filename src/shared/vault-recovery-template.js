@@ -10,9 +10,8 @@ import { buildCopyIcon } from './copy-icon.js';
 // menu-overlay.js imports this, then wires behavior (render the key text, Copy, the
 // explicit "I've saved it" acknowledge, drop-the-reference-on-close).
 //
-// SECURITY (leg core): displays the RECOVERY KEY ONLY. The `adminPrivateKeyB64` that
-// setup() also returns is a machine-automation credential, DEFERRED to F4 — it is never
-// surfaced here. The card OPTS OUT of the shared dismiss wiring (menu-overlay.js passes
+// SECURITY (leg core): displays the RECOVERY KEY ONLY. setup() mints no admin key (an
+// admin key is a machine-automation credential, created on request); none is surfaced here. The card OPTS OUT of the shared dismiss wiring (menu-overlay.js passes
 // dismissible:false) — Escape / backdrop-click / window-blur must NOT close it; only the
 // deliberate acknowledge closes (the one-time key is unrecoverable). The key text is
 // rendered via textContent only (never markup) and dropped from the DOM on close.

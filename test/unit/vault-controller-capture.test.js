@@ -42,6 +42,7 @@ function harness({
   // offers to finalize into two DIFFERENT models. Falls back to `finalizeResult` when omitted.
   finalizeFor = null,
   vaultIndicatorEl = null,
+  vaultIndicatorNoteEl = null,
   // Sortie 07: a controllable getVaultAutomationHeld() result (a promise); default resolves {held:false}.
   heldFetch = null,
   vaultLockRejects = false,
@@ -101,7 +102,7 @@ function harness({
     }
   );
   const controller = createVaultController({
-    els: { vaultIndicator: vaultIndicatorEl },
+    els: { vaultIndicator: vaultIndicatorEl, vaultIndicatorNote: vaultIndicatorNoteEl },
     goldfinch,
     jarsClient: { containers },
     isSafeColor: () => false,
@@ -921,10 +922,128 @@ test('a late getVaultAutomationHeld fetch after a push does not overwrite it; wi
 test('vaultMenuOpts() reflects both stashes', async () => {
   const h = harness({ unlocked: false });
   await settle();
-  assert.deepEqual(h.controller.vaultMenuOpts(), { vaultLocked: true, automationHeld: false });
+  assert.deepEqual(h.controller.vaultMenuOpts(), { vaultLocked: true, automationHeld: false, retiredLock: false });
   h.on.onVaultLockState({ setUp: true, unlocked: true });
   h.on.onVaultAutomationHeld({ held: true });
-  assert.deepEqual(h.controller.vaultMenuOpts(), { vaultLocked: false, automationHeld: true });
+  assert.deepEqual(h.controller.vaultMenuOpts(), { vaultLocked: false, automationHeld: true, retiredLock: false });
   h.on.onVaultLockState({ setUp: true, unlocked: false });
-  assert.deepEqual(h.controller.vaultMenuOpts(), { vaultLocked: true, automationHeld: true });
+  assert.deepEqual(h.controller.vaultMenuOpts(), { vaultLocked: true, automationHeld: true, retiredLock: false });
+});
+
+// ---------------------------------------------------------------------------
+// Mission 25 F1 leg 2: the retired-lock dot, note, title and menu entry. Every test drives the
+// controller's REAL push callbacks (onVaultLockState) and asserts on the fake DOM.
+// ---------------------------------------------------------------------------
+
+const RETIRED_NOTE = 'Admin key uses retired encryption';
+
+test('retired lock: a lock-state push toggles the dot class, fills the sibling note, sets describedby and the title; aria-label is unchanged', async () => {
+  const indicator = recordingIndicatorEl();
+  const note = { textContent: '' };
+  const h = harness({ unlocked: false, vaultIndicatorEl: indicator, vaultIndicatorNoteEl: note });
+  await settle();
+  h.on.onVaultLockState({ setUp: true, unlocked: false, retiredAdminLock: true });
+  assert.equal(indicator.classes.has('vault-retired-lock'), true);
+  assert.equal(note.textContent, RETIRED_NOTE);
+  assert.equal(indicator.attrs['aria-describedby'], 'vault-indicator-note');
+  assert.equal(indicator.attrs['aria-label'], 'Vault locked');
+  assert.equal(indicator.title, 'Vault — admin key uses retired encryption');
+  // unlocked: still shown
+  h.on.onVaultLockState({ setUp: true, unlocked: true, retiredAdminLock: true });
+  assert.equal(indicator.classes.has('vault-retired-lock'), true);
+  assert.equal(indicator.attrs['aria-label'], 'Vault unlocked');
+  // cleared
+  h.on.onVaultLockState({ setUp: true, unlocked: true, retiredAdminLock: false });
+  assert.equal(indicator.classes.has('vault-retired-lock'), false);
+  assert.equal(note.textContent, '');
+  assert.equal(indicator.attrs['aria-describedby'], 'vault-indicator-note');
+  assert.equal(indicator.title, 'Vault');
+  // a push WITHOUT the field (an older fake) reads as false
+  h.on.onVaultLockState({ setUp: true, unlocked: true, retiredAdminLock: true });
+  h.on.onVaultLockState({ setUp: true, unlocked: true });
+  assert.equal(indicator.classes.has('vault-retired-lock'), false);
+  // not set up: no dot, no note text
+  h.on.onVaultLockState({ setUp: false, unlocked: false, retiredAdminLock: true });
+  assert.equal(indicator.classes.has('vault-retired-lock'), false);
+  assert.equal(note.textContent, '');
+});
+
+test('retired lock + automation held: both badges, the automation title wins, the note still names the retired lock', async () => {
+  const indicator = recordingIndicatorEl();
+  const note = { textContent: '' };
+  const h = harness({ unlocked: false, vaultIndicatorEl: indicator, vaultIndicatorNoteEl: note });
+  await settle();
+  h.on.onVaultLockState({ setUp: true, unlocked: false, retiredAdminLock: true });
+  h.on.onVaultAutomationHeld({ held: true });
+  assert.equal(indicator.classes.has('vault-automation-held'), true);
+  assert.equal(indicator.classes.has('vault-retired-lock'), true);
+  assert.equal(indicator.title, 'Vault locked — automation has vault access');
+  assert.equal(note.textContent, RETIRED_NOTE);
+});
+
+test('retired lock: an offline harness with no note element does not throw', async () => {
+  const indicator = recordingIndicatorEl();
+  const h = harness({ unlocked: false, vaultIndicatorEl: indicator });
+  await settle();
+  assert.doesNotThrow(() => h.on.onVaultLockState({ setUp: true, unlocked: false, retiredAdminLock: true }));
+  assert.equal(indicator.classes.has('vault-retired-lock'), true);
+});
+
+test('vaultMenuOpts().retiredLock follows the pushed flag only while set up', async () => {
+  const h = harness({ unlocked: false });
+  await settle();
+  h.on.onVaultLockState({ setUp: true, unlocked: false, retiredAdminLock: true });
+  assert.equal(h.controller.vaultMenuOpts().retiredLock, true);
+  h.on.onVaultLockState({ setUp: true, unlocked: true, retiredAdminLock: true });
+  assert.equal(h.controller.vaultMenuOpts().retiredLock, true);
+  h.on.onVaultLockState({ setUp: true, unlocked: true });
+  assert.equal(h.controller.vaultMenuOpts().retiredLock, false);
+  h.on.onVaultLockState({ setUp: false, unlocked: false, retiredAdminLock: true });
+  assert.equal(h.controller.vaultMenuOpts().retiredLock, false);
+});
+
+test("indicatorAction('review-admin') opens the vault page in BOTH lock states; unknown actions still do nothing", async () => {
+  for (const unlocked of [false, true]) {
+    const h = harness({ unlocked });
+    await settle();
+    h.on.onVaultLockState({ setUp: true, unlocked, retiredAdminLock: true });
+    h.controller.indicatorAction('review-admin');
+    assert.equal(h.openVaultPageCalls.length, 1, `unlocked=${unlocked}`);
+    assert.deepEqual(h.opens, []);
+    h.controller.indicatorAction('review-admin-x');
+    h.controller.indicatorAction({});
+    assert.equal(h.openVaultPageCalls.length, 1);
+  }
+});
+
+test('the remove-admin trigger opens the vault-stepup sheet in mode remove-admin; the show payload carries adminKey', async () => {
+  const h = harness({ unlocked: true });
+  await settle();
+  h.on.onVaultRequestRemoveAdmin();
+  assert.deepEqual(h.opens.at(-1), { menuType: 'vault-stepup', model: { mode: 'remove-admin' }, opts: undefined });
+  h.on.onVaultRequestRotateAdmin();
+  assert.deepEqual(h.opens.at(-1).model, { mode: 'rotate-admin' });
+  h.on.onVaultAdminKeyShow({ adminKey: 'GFADMIN-X' });
+  assert.deepEqual(h.opens.at(-1), {
+    menuType: 'vault-adminkey-show',
+    model: { adminKey: 'GFADMIN-X' },
+    opts: { dismissible: false }
+  });
+});
+
+test('retired lock: the renderer wires #vault-indicator-note through the els map and index.html', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = path.join(__dirname, '../../src/renderer');
+  assert.match(
+    fs.readFileSync(path.join(root, 'chrome/context.js'), 'utf8'),
+    /vaultIndicatorNote: 'vault-indicator-note'/
+  );
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.match(html, /<span id="vault-indicator-note" class="sr-only"><\/span>/);
+  // a sibling after the button's close, never a child
+  const btn = html.indexOf('id="vault-indicator"');
+  const end = html.indexOf('</button>', btn);
+  assert.ok(html.indexOf('id="vault-indicator-note"') > end);
+  assert.ok(html.indexOf('id="vault-indicator-note"') < html.indexOf('id="automation-indicator"'));
 });

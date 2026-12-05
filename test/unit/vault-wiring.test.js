@@ -12,12 +12,17 @@ const path = require('node:path');
 const { createVaultWiring } = require('../../src/main/vault/vault-wiring');
 const { maskComments } = require('../helpers/source-scan');
 
-function makeRig({ records = [], mcpServer = null } = {}) {
+function makeRig({ records = [], mcpServer = null, adminLock = 'none', setUp = true, unlocked = false } = {}) {
+  const rigState = { adminLock, setUp, unlocked };
   const log = [];
   const loads = [];
   const store = {
-    isSetUp: () => true,
-    isUnlocked: () => false,
+    isSetUp: () => rigState.setUp,
+    isUnlocked: () => rigState.unlocked,
+    adminLockState: () => {
+      if (rigState.adminLock instanceof Error) throw rigState.adminLock;
+      return rigState.adminLock;
+    },
     setAutoLockSuspended: (on) => log.push(['suspend', on]),
     previewRestoreBundle: async () => ({ labels: [{ id: 'v1' }] }),
     restoreProfile: async () => ({ fresh: true, recoveryKeyDisplay: 'RK', results: [], generation: { n: 1 } })
@@ -59,6 +64,7 @@ function makeRig({ records = [], mcpServer = null } = {}) {
     log,
     loads,
     store,
+    rigState,
     sent,
     broadcasts,
     setServer: (s) => (server = s),
@@ -118,7 +124,10 @@ test('the store onLock fans out: grants cleared, sheets closed with vault-lock, 
       ['b', 'vault-lock']
     ]);
     assert.equal(zeroized, 1);
-    assert.deepEqual(r.broadcasts.at(-1), ['vault-lock-state', { setUp: true, unlocked: false }]);
+    assert.deepEqual(r.broadcasts.at(-1), [
+      'vault-lock-state',
+      { setUp: true, unlocked: false, retiredAdminLock: false }
+    ]);
     // No server: a no-op, never a throw.
     r.setServer(null);
     assert.doesNotThrow(() => onLock());
@@ -225,6 +234,94 @@ test('ackVaultReveal: no pending reveal is a strict no-op; a pending one broadca
   } finally {
     r.cleanup();
   }
+});
+
+test('lock-state projection carries retiredAdminLock: only in states retired/both, in either lock state, false when not set up or unreadable', () => {
+  const expected = { none: false, retired: true, current: false, both: true };
+  for (const [adminLock, retiredAdminLock] of Object.entries(expected)) {
+    for (const unlocked of [false, true]) {
+      const r = makeRig({ adminLock, unlocked });
+      try {
+        assert.deepEqual(r.wiring.computeVaultLockState(), { setUp: true, unlocked, retiredAdminLock });
+      } finally {
+        r.cleanup();
+      }
+    }
+  }
+  const notSetUp = makeRig({ adminLock: 'retired', setUp: false });
+  try {
+    assert.deepEqual(notSetUp.wiring.computeVaultLockState(), {
+      setUp: false,
+      unlocked: false,
+      retiredAdminLock: false
+    });
+  } finally {
+    notSetUp.cleanup();
+  }
+  const unreadable = makeRig({ adminLock: new Error('manager unreadable') });
+  try {
+    assert.doesNotThrow(() => unreadable.wiring.computeVaultLockState());
+    assert.equal(unreadable.wiring.computeVaultLockState().retiredAdminLock, false);
+  } finally {
+    unreadable.cleanup();
+  }
+});
+
+test('the push and the guest message: vault-lock-state carries the flag; vault-lock-changed to guests stays { unlocked }', () => {
+  const guestSends = [];
+  const wc = { isDestroyed: () => false, send: (...a) => guestSends.push(a) };
+  const records = [{ sheet: null, tabViews: new Map([[1, { view: { webContents: wc } }]]) }];
+  const r = makeRig({ records, adminLock: 'both', unlocked: true });
+  try {
+    r.wiring.broadcastVaultLockState();
+    assert.deepEqual(r.broadcasts.at(-1), [
+      'vault-lock-state',
+      { setUp: true, unlocked: true, retiredAdminLock: true }
+    ]);
+    assert.deepEqual(guestSends, [['vault-lock-changed', { unlocked: true }]]);
+  } finally {
+    r.cleanup();
+  }
+});
+
+test('AC2 entry points: store onUnlock (compromise rotation, adopt, unlock) and a restore commit each re-broadcast the lock state with the CURRENT flag', async () => {
+  const r = makeRig({ adminLock: 'retired' });
+  try {
+    r.wiring.getVaultStore();
+    // The store's onUnlock hook is what _installMrk calls after a master-key unlock, a compromise
+    // rotation's final install and a fresh adopt. The flag is read at broadcast time.
+    r.rigState.adminLock = 'current';
+    r.rigState.unlocked = true;
+    r.loads[0].opts.onUnlock();
+    assert.deepEqual(r.broadcasts.at(-1), [
+      'vault-lock-state',
+      { setUp: true, unlocked: true, retiredAdminLock: false }
+    ]);
+    r.rigState.adminLock = 'both';
+    r.loads[0].opts.onUnlock();
+    assert.equal(r.broadcasts.at(-1)[1].retiredAdminLock, true);
+    // A restore (fresh adopt) through the real commit entry point broadcasts too.
+    const before = r.broadcasts.length;
+    const { importHandle } = await r.wiring.vaultImportBeginFromFile(7);
+    await r.wiring.vaultImportPreviewFromSheet(7, Buffer.from('secret'), 'master');
+    r.rigState.adminLock = 'none';
+    const res = await r.wiring.vaultImportCommit(7, importHandle, {});
+    assert.equal(res.ok, true);
+    assert.ok(r.broadcasts.length > before, 'a restore commit broadcasts');
+    assert.equal(r.broadcasts[before][0], 'vault-lock-state');
+    assert.equal(r.broadcasts[before][1].retiredAdminLock, false);
+  } finally {
+    r.cleanup();
+  }
+});
+
+test('setup (main.js vaultSetup delegate) broadcasts the lock state after a successful setup', () => {
+  const src = maskComments(fs.readFileSync(path.join(__dirname, '../../src/main/main.js'), 'utf8'));
+  const m = /vaultSetup: async \(buf\) => \{([\s\S]*?)\n {2}\},/.exec(src);
+  assert.ok(m, 'the vaultSetup delegate is found');
+  assert.match(m[1], /\.setup\(\{ masterPassword: buf \}\);\s*broadcastVaultLockState\(\);/);
+  const neutered = m[1].replace(/broadcastVaultLockState\(\);/, '');
+  assert.doesNotMatch(neutered, /broadcastVaultLockState\(\)/, 'the pin can fail');
 });
 
 test('vault-wiring.js stays Electron-free (no require of electron)', () => {

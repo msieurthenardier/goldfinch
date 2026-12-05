@@ -169,6 +169,15 @@ const ACCEPTED = [
     selector: '#bookmarks-bar',
     reason: 'app-shell bookmarks bar sits outside a landmark; accepted chrome exception'
   },
+  // Mission 25 Flight 1: the sr-only description beside the vault indicator has
+  // text only while a retired admin lock exists (an empty #kebab-update-note
+  // raises nothing, which is why that sibling needs no entry). Same app-shell
+  // exception class as #tabs/#brand/#address-wrap above.
+  {
+    id: 'region',
+    selector: '#vault-indicator-note',
+    reason: 'app-shell sr-only description beside the vault indicator; accepted chrome exception'
+  },
   // NOTE (M05 F8 cutover): the old chrome `#page-context-menu` region entry was
   // retired with the chrome-DOM menus — the page-context state now audits the
   // menu-overlay SHEET document. The three state-scoped `#sheet-menu` entries
