@@ -471,3 +471,28 @@ it would ship a wrong "no admin key" page state between the legs.
   the leg-1 dry-run output. Gates re-run by the Flight Director: `npm test` 7,580 (7,575 pass, 0 fail), typecheck,
   lint and format:check clean, `renderer.js` untouched. Both legs set `completed` and checked off in the flight.
   Committing both legs as one flight commit; the HAT leg follows on the same branch.
+- 2026-12-05: committed `e1b1082` and pushed; draft PR #317. **HAT leg `hat-and-alignment` started.** Leg artifact
+  written; status `in-flight`.
+  - Setup: a scratch profile from the fixture's `legacy-setup` (X25519 admin lock, one global login) under the
+    session scratchpad.
+  - The app was launched with `dev:automation` (admin and dev mint) on port 49707. The Flight Director attaches with a
+    one-shot script client, not the registered server.
+- 2026-12-05: **HAT `hat-and-alignment`: all eight steps passed**, no fixes.
+  - **H1-H3:** the dot, both badges together, the locked menu, and Review → the locked page notice.
+  - **H4:** the unlocked page with two windows open.
+  - **H5, Replace:** neutral sheet copy and a `GFADMIN-` display that wraps cleanly. The dot cleared in both windows
+    with no restart. The Flight Director confirmed that the old-key automation session lost access right after
+    Replace (its `vaultList` went from the login to `[]` and the held badge cleared), and that `manager.json` held
+    only `adminSecret`, `master` and `recovery`.
+  - **H6, Remove:** the wrong-password error, then "No admin key."; `manager.json` holds `master` and `recovery`
+    only.
+  - **H7:** Create from none.
+  - **H8: the operator asked** whether an unpinned vault icon would leave the warning unseen, and suggested a kebab
+    notice. The vault icon is not pinnable: `toolbarPins` covers media, shields and devtools only
+    (`settings-store.js:87`), and the icon hides only when no vault is set up (`vault-controller.js:425`), when no
+    retired lock can exist. The operator ruled no change needed. **Carry forward to the debrief:** if the vault icon
+    ever becomes pinnable, the retired-lock warning needs a second home in the kebab.
+  - Cleanup: the app quit; the scratch profile and every key file deleted.
+- 2026-12-05: **Flight landed.** All three legs completed. The mission's Flight 1 success criteria are checked off,
+  except the docs criterion: its release-note half stays open until the shipping version's notes carry the
+  instruction. `[COMPLETE:flight]`.
