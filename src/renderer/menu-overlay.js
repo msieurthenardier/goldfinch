@@ -1581,8 +1581,8 @@ import {
         'Removing your admin key needs a fresh master-password confirmation. Admin automation will stop working until you create a new one.';
       vaultStepup.submit.textContent = 'Remove admin key';
     } else if (mode === 'refused') {
-      vaultStepup.lede.textContent = '';
-      vaultStepup.submit.textContent = 'Unavailable';
+      vaultStepup.lede.textContent =
+        "This request wasn't recognised, so nothing was changed. Close this and try again from the vault page.";
     } else {
       vaultStepup.lede.textContent =
         'Minting an access key needs a fresh master-password confirmation, even while the vault is unlocked.';
@@ -1591,6 +1591,8 @@ import {
     const refused = mode === 'refused';
     vaultStepup.input.disabled = refused;
     vaultStepup.submit.disabled = refused;
+    // Refused has no action to offer: hide the submit (Cancel is the way out); every other mode restores it.
+    vaultStepup.submit.classList.toggle('hidden', refused);
     if (refused) {
       vaultStepup.error.textContent = vaultStepupErrorCopy('refused', undefined);
       vaultStepup.cancel.focus();

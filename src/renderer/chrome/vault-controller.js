@@ -126,7 +126,7 @@ export function createVaultController({
   // Leg 3 also STASHES the state (`lockState`) so the gesture handler can decide
   // unlock-first-vs-pick, and CONTINUES a mid-unlock flow to the picker.
   let vaultStatePushed = false;
-  /** @type {{ setUp: boolean, unlocked: boolean, retiredAdminLock?: boolean }} the last-known lock state (stashed). */
+  /** @type {VaultLockState} the last-known lock state (stashed). */
   let lockState = { setUp: false, unlocked: false };
   // Sortie 07: "an MCP session holds vault keys" (own channel `vault-automation-held`; never
   // rides vault-lock-state, whose handler runs the unlock continuations). `heldPushed` guards
@@ -710,41 +710,39 @@ export function createVaultController({
   // Subscribe FIRST, then fetch the initial state — so a transition that fires
   // between subscribe and fetch is not lost, and a fresher push always wins over a
   // late init fetch (DD10 freshness contract).
-  goldfinch.onVaultLockState(
-    (/** @type {{ setUp: boolean, unlocked: boolean, retiredAdminLock?: boolean }} */ state) => {
-      vaultStatePushed = true;
-      lockState = state;
-      renderVaultIndicator();
-      // Continue a mid-unlock flow ONLY when we are the tab that raised the unlock
-      // prompt (phase === 'unlocking') and the store is now unlocked — the phase guard
-      // stops an unrelated later unlock (recovery/admin, or another tab) from springing
-      // the picker on a stale tab.
-      if (pendingVaultFlow && pendingVaultFlow.phase === 'unlocking' && state.unlocked) {
-        pendingVaultFlow.phase = 'picking';
-        // `pendingVaultFlow.generate` (AC10) survives the unlock — a Generate row
-        // opened while locked, then routed through Unlock, re-shows on the now-
-        // unlocked full picker rather than being lost.
-        openVaultPicker(pendingVaultFlow);
-      }
-      // Unlock-to-save continuation (M21 F3 L2, DD1's amendment): a login/card-form
-      // submit into a LOCKED vault held the credential(s) and raised the unlock prompt;
-      // on success START THE DRAIN via advance() — it finalizes the queued captureIds
-      // ONE AT A TIME (via vaultCaptureFinalize), each resolving into a real offer on
-      // the SAME presentation queue as any other, before the next is finalized (AC6).
-      // advance() is idempotent/self-guarding (AC5b) — calling it here even when
-      // `pendingCaptureUnlock` is empty, or repeatedly across unrelated unlock
-      // broadcasts, is a harmless no-op.
-      if (state.unlocked) {
-        // Convert a visible LOCKED prompt in place (AC9; the unlock may have come from any route,
-        // including another window); queued locked heads convert when advance() reaches them.
-        convertShownLocked();
-        if (pendingCaptureUnlock.length > 0 || presentationQueue.length > 0) advance();
-      }
+  goldfinch.onVaultLockState((/** @type {VaultLockState} */ state) => {
+    vaultStatePushed = true;
+    lockState = state;
+    renderVaultIndicator();
+    // Continue a mid-unlock flow ONLY when we are the tab that raised the unlock
+    // prompt (phase === 'unlocking') and the store is now unlocked — the phase guard
+    // stops an unrelated later unlock (recovery/admin, or another tab) from springing
+    // the picker on a stale tab.
+    if (pendingVaultFlow && pendingVaultFlow.phase === 'unlocking' && state.unlocked) {
+      pendingVaultFlow.phase = 'picking';
+      // `pendingVaultFlow.generate` (AC10) survives the unlock — a Generate row
+      // opened while locked, then routed through Unlock, re-shows on the now-
+      // unlocked full picker rather than being lost.
+      openVaultPicker(pendingVaultFlow);
     }
-  );
+    // Unlock-to-save continuation (M21 F3 L2, DD1's amendment): a login/card-form
+    // submit into a LOCKED vault held the credential(s) and raised the unlock prompt;
+    // on success START THE DRAIN via advance() — it finalizes the queued captureIds
+    // ONE AT A TIME (via vaultCaptureFinalize), each resolving into a real offer on
+    // the SAME presentation queue as any other, before the next is finalized (AC6).
+    // advance() is idempotent/self-guarding (AC5b) — calling it here even when
+    // `pendingCaptureUnlock` is empty, or repeatedly across unrelated unlock
+    // broadcasts, is a harmless no-op.
+    if (state.unlocked) {
+      // Convert a visible LOCKED prompt in place (AC9; the unlock may have come from any route,
+      // including another window); queued locked heads convert when advance() reaches them.
+      convertShownLocked();
+      if (pendingCaptureUnlock.length > 0 || presentationQueue.length > 0) advance();
+    }
+  });
   goldfinch
     .getVaultLockState()
-    .then((/** @type {{ setUp: boolean, unlocked: boolean, retiredAdminLock?: boolean }} */ state) => {
+    .then((/** @type {VaultLockState} */ state) => {
       lockState = state;
       if (!vaultStatePushed) renderVaultIndicator();
     })
