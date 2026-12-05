@@ -53,6 +53,15 @@ interface UpdateState {
   canCheck: boolean;
 }
 
+/** The `vault-lock-state` push / `getVaultLockState` payload (producer: `computeVaultLockState` in
+ * `src/main/vault/vault-wiring.js`). `retiredAdminLock`: the manager still holds an X25519 admin lock
+ * (absent from an older push = false). */
+interface VaultLockState {
+  setUp: boolean;
+  unlocked: boolean;
+  retiredAdminLock?: boolean;
+}
+
 interface GoldfinchBridge {
   // --- platform ---
   platform: string;
@@ -603,9 +612,8 @@ interface GoldfinchBridge {
   onVaultRequestRemoveAdmin(cb: () => void): void;
   onVaultAdminKeyShow(cb: (d: { adminKey: string }) => void): void;
   // Vault lock-state (M12 F2 Leg 2 chrome-unlock, DD10): subscribe + init-time fetch.
-  // `retiredAdminLock`: the manager still holds an X25519 admin lock (absent from an older push = false).
-  onVaultLockState(cb: (d: { setUp: boolean; unlocked: boolean; retiredAdminLock?: boolean }) => void): void;
-  getVaultLockState(): Promise<{ setUp: boolean; unlocked: boolean; retiredAdminLock?: boolean }>;
+  onVaultLockState(cb: (d: VaultLockState) => void): void;
+  getVaultLockState(): Promise<VaultLockState>;
   // Sortie 07: an MCP session holds vault keys (one boolean, own channel).
   onVaultAutomationHeld(cb: (d: { held: boolean }) => void): void;
   getVaultAutomationHeld(): Promise<{ held: boolean }>;
@@ -1046,7 +1054,7 @@ interface GoldfinchInternalBridge {
   compromiseDismiss(): Promise<{ ok: boolean }>;
   /** Subscribe to vault lock-state transitions; the page re-queries on every push.
    * Returns a numeric handle for offVaultLockState. */
-  onVaultLockState(cb: (d: { setUp: boolean; unlocked: boolean; retiredAdminLock?: boolean }) => void): number;
+  onVaultLockState(cb: (d: VaultLockState) => void): number;
   /** Unsubscribe the vault-lock-state listener registered under handle h. */
   offVaultLockState(h: number): void;
 }

@@ -216,6 +216,23 @@ test('a refused open followed by a valid same-type replace leaves the sheet usab
   );
 });
 
+test('a refused sheet has deliberate copy, hides the submit, and a valid replace restores it', () => {
+  const h = load();
+  h.renderStepup({ mode: 'nope' });
+  assert.equal(
+    h.vaultStepup.lede.textContent,
+    "This request wasn't recognised, so nothing was changed. Close this and try again from the vault page."
+  );
+  assert.equal(h.vaultStepup.submit.classList.contains('hidden'), true);
+  assert.equal(h.vaultStepup.submit.disabled, true);
+  assert.notEqual(h.vaultStepup.submit.textContent, 'Unavailable');
+  assert.notEqual(h.vaultStepup.lede.textContent, h.vaultStepup.error.textContent);
+  h.renderStepup({ mode: 'rotate-admin' });
+  assert.equal(h.vaultStepup.submit.classList.contains('hidden'), false);
+  assert.equal(h.vaultStepup.submit.disabled, false);
+  assert.equal(h.vaultStepup.submit.textContent, 'Make new admin key');
+});
+
 test('a refused sheet keeps its message through onOpen (which clears the error)', () => {
   const h = load();
   h.renderStepup({ mode: 'x' });

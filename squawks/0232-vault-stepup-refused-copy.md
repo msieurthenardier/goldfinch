@@ -1,10 +1,10 @@
 # Squawk 0232: The refused step-up sheet has placeholder copy
 
-**Status**: open
+**Status**: completed
 **Type**: servicing
 **Severity**: routine
 **Reported**: 2026-12-05
-**Completed**: —
+**Completed**: 2026-12-05
 
 ## Report
 
@@ -31,8 +31,16 @@ Copy only. The refused routing, the disabled controls, and the top-of-submit gua
 
 ## Corrective Action
 
+`applyStepupMode` (`src/renderer/menu-overlay.js`) refused branch now sets the lede to "This request wasn't recognised, so nothing was changed. Close this and try again from the vault page." and the submit is hidden via the `hidden` class (`classList.toggle('hidden', refused)`, run on every mode so a same-type replace restores it). Routing, disabled controls, the submit guard and other modes' copy are unchanged. Test added in `test/unit/vault-stepup-modes.test.js`.
+
 ## Verification
 
+On the staged tree: `npm run format`, `npm test`, `npm run typecheck`, `npm run lint`, `npm run format:check` all pass; `git diff --cached --stat src/renderer/renderer.js` empty. New test asserts the refused lede, hidden/disabled submit, and that a following `rotate-admin` replace restores the submit with its own label.
+
 ## Sign-Off
+
+**Reviewer**: Reviewer agent (independent, diff-scoped batch review of the 2026-12-05 turnaround)
+**Verdict**: confirmed, no issues. Only the refused branch's copy changed, and the submit is hidden with `.hidden` (`display: none !important`, `menu-overlay.css:40`, loaded by `menu-overlay.html:7`). The toggle runs on every mode, so a same-type replace restores the submit (tested). The refused routing, the disabled controls and Cancel focus are unchanged, and the focus cycle already skips disabled elements. **By-eye check optional**: no opener produces this state. Gates at review as for 0231.
+**Commit**: the `squawk: turnaround 2026-12-05` commit on `squawk/turnaround-2026-12-05`
 
 ## Disposition
