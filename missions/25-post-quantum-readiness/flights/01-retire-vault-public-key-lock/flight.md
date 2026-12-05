@@ -1,6 +1,6 @@
 # Flight: Retire the Vault's Public-Key Lock
 
-**Status**: landed
+**Status**: completed
 **Mission**: [Post-Quantum Readiness](../../mission.md)
 
 > Architect design review: **approve with changes** (2026-12-05). Incorporated:

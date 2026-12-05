@@ -193,7 +193,7 @@ $ node ac4-open.cjs <session-scratch>/pre <session-scratch>/ac4dir        # pre-
 master unlock ok
 openAll vaults: [ 'global', 'work' ]
 adminLockState: undefined
-$ node ac4-open.cjs /home/.../goldfinch <session-scratch>/ac4dir          # NEW tree
+$ node ac4-open.cjs <repo> <session-scratch>/ac4dir          # NEW tree
 master unlock ok
 openAll vaults: [ 'global', 'work' ]
 adminLockState: retired
