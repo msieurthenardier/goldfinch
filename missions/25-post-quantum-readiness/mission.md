@@ -111,27 +111,27 @@ than assumed.
 
 ## Success Criteria
 
-- [ ] **No newly written vault data depends on public-key cryptography.** A profile set up
+- [x] **No newly written vault data depends on public-key cryptography.** A profile set up
   after the change, an admin key minted after it, and every backup exported by the new build
   carry no elliptic-curve or other public-key lock on the root key. *(Unit-test and
   file-inspection verifiable.)*
-- [ ] **An admin key minted before the change keeps unlocking every vault through admin
+- [x] **An admin key minted before the change keeps unlocking every vault through admin
   automation** until the operator replaces it, and stops working once replaced. *(Behavior-test
   backed: real dev launch, admin key session.)*
-- [ ] **A replacement admin key unlocks every vault through admin automation**, including a jar
+- [x] **A replacement admin key unlocks every vault through admin automation**, including a jar
   vault created after it was minted. *(Behavior-test backed.)*
-- [ ] **While a retired public-key lock remains, the vault indicator shows a warning dot** with
+- [x] **While a retired public-key lock remains, the vault indicator shows a warning dot** with
   an accessible description, and its menu tells the operator what to do. The dot clears without
   a restart once the lock is gone, whichever path removes it: replace, remove, compromise
   rotation or restore. *(Dot: behavior-test backed through the chrome DOM. Menu text:
   `[by-eye]`, because the sheet is unobservable.)*
-- [ ] **The operator can clear the warning without being forced to hold an admin key** they
+- [x] **The operator can clear the warning without being forced to hold an admin key** they
   don't want. The app cannot tell a setup-made lock from an operator-minted one, so the path
   must work for any old lock and sit behind the master password. *(Behavior-test backed.)*
-- [ ] **Backups keep restoring.** A backup exported before the change still restores on the new
+- [x] **Backups keep restoring.** A backup exported before the change still restores on the new
   build, and a backup exported after it restores and carries no public-key lock. *(Unit-test
   verifiable, with a known-answer fixture of the pre-change format.)*
-- [ ] **The vault documentation tells the truth under a quantum assumption.** The threat model
+- [ ] **The vault documentation tells the truth under a quantum assumption.** _(Docs done in Flight 1; the release-note text is drafted in its flight log and is checked off when the shipping version's notes carry it.)_ The threat model
   names which secrets would fall and which would not, and says what an operator holding
   pre-change backups must do (compromise rotation, then delete the old backups). The release
   notes for the shipping version carry the same instruction.
@@ -223,7 +223,7 @@ than assumed.
 
 > **Note:** These are tentative suggestions, not commitments. Flights are planned and created one at a time as work progresses. This list will evolve based on discoveries during implementation.
 
-- [ ] Flight 1: **Retire the vault's public-key lock.** Quantum-safe admin secret; old admin
+- [x] Flight 1: **Retire the vault's public-key lock.** Quantum-safe admin secret; old admin
   keys keep working until replaced; `setup()` and export stop producing X25519 locks; restore
   of old backups; warning dot and menu note on the vault indicator; threat model, docs and
   release-note text.

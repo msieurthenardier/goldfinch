@@ -1,6 +1,6 @@
 # Flight: Retire the Vault's Public-Key Lock
 
-**Status**: in-flight
+**Status**: landed
 **Mission**: [Post-Quantum Readiness](../../mission.md)
 
 > Architect design review: **approve with changes** (2026-12-05). Incorporated:
@@ -31,22 +31,22 @@
 
 ## Contributing to Criteria
 
-- [ ] **No newly written vault data depends on public-key cryptography.** Covers a profile set up
+- [x] **No newly written vault data depends on public-key cryptography.** Covers a profile set up
   after the change, an admin key minted after it, and every backup exported by the new build.
   _(DD1, DD4, DD5)_
-- [ ] **An admin key minted before the change keeps unlocking every vault through admin
+- [x] **An admin key minted before the change keeps unlocking every vault through admin
   automation** until the operator replaces it, and stops working once replaced. _(DD2, DD8;
   behavior-test-backed)_
-- [ ] **A replacement admin key unlocks every vault through admin automation**, including a jar
+- [x] **A replacement admin key unlocks every vault through admin automation**, including a jar
   vault created after it was minted. _(DD1, DD8; behavior-test-backed)_
-- [ ] **While a retired public-key lock remains, the vault indicator shows a warning dot** with
+- [x] **While a retired public-key lock remains, the vault indicator shows a warning dot** with
   an accessible description, and its menu tells the operator what to do. The dot clears without
   a restart once the lock is gone, whichever path removes it. _(DD7; dot behavior-test-backed,
   menu text and look `[by-eye]`)_
-- [ ] **The operator can clear the warning without being forced to hold an admin key.** _(DD3)_
-- [ ] **Backups keep restoring**, both those exported before the change and those exported
+- [x] **The operator can clear the warning without being forced to hold an admin key.** _(DD3)_
+- [x] **Backups keep restoring**, both those exported before the change and those exported
   after it. _(DD5, DD6)_
-- [ ] **The vault documentation tells the truth under a quantum assumption**, and the
+- [x] **The vault documentation tells the truth under a quantum assumption**, and the
   instruction for pre-change backups is ready for the shipping release notes. _(DD9)_
 
 Flight 2 owns the TLS criterion. There is no source artifact to reconcile, so no
@@ -470,18 +470,18 @@ an inline HAT fix:
 
 ### Prerequisites
 
-- [ ] `npm run dev:automation` with `GOLDFINCH_AUTOMATION_ADMIN=1 GOLDFINCH_AUTOMATION_DEV_MINT=1`
+- [x] `npm run dev:automation` with `GOLDFINCH_AUTOMATION_ADMIN=1 GOLDFINCH_AUTOMATION_DEV_MINT=1`
   launches on this host, and a `connectAutomation()` script attaches (standing apparatus;
   re-probe at leg 1 start).
-- [ ] The dev profile's `userData` path is known for the fixture script (`docs/dev-testing.md`), and
+- [x] The dev profile's `userData` path is known for the fixture script (`docs/dev-testing.md`), and
   a scratch `XDG_CONFIG_HOME` is used for every spec run, never the operator's real profile.
-- [ ] A `main` worktree for the pre-change cross-check (DD6), created at leg 1 and removed after.
+- [x] A `main` worktree for the pre-change cross-check (DD6), created at leg 1 and removed after.
 
 ### Pre-Flight Checklist
 
 - [x] All open questions resolved
 - [x] Design decisions documented
-- [ ] Prerequisites verified
+- [x] Prerequisites verified
 - [x] Validation approach defined
 - [x] Legs defined
 
@@ -509,13 +509,13 @@ an existing profile without the operator asking.
 
 ### Checkpoints
 
-- [ ] Older-build premise measured on the pre-change tree and recorded (leg 1, before any code)
-- [ ] New and old admin keys both open every vault through `openAllWithAdminKey`; Replace drops the
+- [x] Older-build premise measured on the pre-change tree and recorded (leg 1, before any code)
+- [x] New and old admin keys both open every vault through `openAllWithAdminKey`; Replace drops the
   X25519 pair; Remove clears every admin field; setup and exports write no admin lock (leg 1)
-- [ ] Source scan: no X25519 writer in `src/main/**` (leg 1)
-- [ ] Dot, note and menu present exactly while `retired`/`both`, in both lock states (leg 2)
-- [ ] `vault-admin-key-transition` passes (leg 2)
-- [ ] HAT walked (leg 3)
+- [x] Source scan: no X25519 writer in `src/main/**` (leg 1)
+- [x] Dot, note and menu present exactly while `retired`/`both`, in both lock states (leg 2)
+- [x] `vault-admin-key-transition` passes (leg 2)
+- [x] HAT walked (leg 3)
 
 ### Adaptation Criteria
 
@@ -541,7 +541,7 @@ an existing profile without the operator asking.
 - [x] `retired-lock-warning` - The retired-lock flag on the lock-state push, the indicator dot,
   note and menu, the vault page notice and Remove/Replace wiring, threat-model docs and CLAUDE.md,
   and a run of `vault-admin-key-transition`.
-- [ ] `hat-and-alignment` *(optional)* - Guided HAT: the dot and menu in both lock states and
+- [x] `hat-and-alignment` *(optional)* - Guided HAT: the dot and menu in both lock states and
   alongside the automation-held badge, Replace and Remove through the sheet, a live clear without
   restart, admin automation with old and new keys, iterative fixes. Walk-through note: "Review
   admin key…" on a locked vault opens the page's locked banner. The notice appears only after
@@ -553,11 +553,11 @@ an existing profile without the operator asking.
 
 ### Completion Checklist
 
-- [ ] All legs completed
+- [x] All legs completed
 - [ ] Code merged
-- [ ] Tests passing (`npm test`, `typecheck`, `lint`, `format:check`)
-- [ ] Documentation updated (`docs/vault.md`, `docs/mcp-automation.md`, `CLAUDE.md`)
-- [ ] Release-note text recorded in the flight log for release-prep
+- [x] Tests passing (`npm test`, `typecheck`, `lint`, `format:check`)
+- [x] Documentation updated (`docs/vault.md`, `docs/mcp-automation.md`, `CLAUDE.md`)
+- [x] Release-note text recorded in the flight log for release-prep
 
 ### Verification
 
