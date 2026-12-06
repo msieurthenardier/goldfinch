@@ -151,7 +151,7 @@ test('AC4: the dialog - parented on the sender window, Cancel first, default and
   assert.equal(await p, 'confirmed');
 });
 
-test('AC4: only the affirmative index confirms; the already-aborted shape (no response key) is a refusal', async () => {
+test('AC4: only the affirmative index confirms; the result shape older Electron returns for an aborted dialog (no response key) is a refusal', async () => {
   for (const reply of [{ response: 0, cancelId: 0 }, { cancelId: 0 }, {}, null, { response: 7 }]) {
     const lines = [];
     const gate = createRevealGate({
@@ -165,6 +165,34 @@ test('AC4: only the affirmative index confirms; the already-aborted shape (no re
     const ev = { sender: { id: 1, mainFrame: { frameTreeNodeId: 1 } }, senderFrame: { frameTreeNodeId: 1 } };
     assert.equal(await gate.confirm(ev, REQ), 'denied', JSON.stringify(reply));
   }
+});
+
+test('a late affirmative result after an abort already settled the slot cannot confirm or touch the next request', async () => {
+  const rg = makeTestRevealGate({ admin: true, neverSettles: true });
+  const p = rg.gate.confirm(rg.event(7), REQ);
+  await flush();
+  assert.equal(rg.dialogs.length, 1);
+  rg.navigate(7); // main-frame commit settles the decision as `gone` and aborts the dialog
+  assert.equal(await p, 'gone');
+  // the window's slot is free: a second request opens its own dialog and holds the slot
+  const p2 = rg.gate.confirm(rg.event(7), REQ);
+  await flush();
+  assert.equal(rg.dialogs.length, 2);
+  assert.equal(rg.gate.openCount(), 1);
+  // Electron 45.5.0+ may still deliver `response` for the aborted first dialog: it is ignored
+  rg.dialogs[0].answer(1);
+  await flush();
+  assert.equal(rg.gate.openCount(), 1, 'the late result did not release the second request slot');
+  assert.equal(rg.dialogs[1].signal.aborted, false);
+  rg.dialogs[1].answer(0);
+  assert.equal(await p2, 'denied');
+  assert.equal(rg.gate.openCount(), 0);
+  // no grant was stored by the late result: the same item asks again
+  const p3 = rg.gate.confirm(rg.event(7), REQ);
+  await flush();
+  assert.equal(rg.dialogs.length, 3);
+  rg.dialogs[2].answer(0);
+  await p3;
 });
 
 test('AC4/AC5: text comes from main data only and is cleaned and bounded; a payload field is never read', async () => {

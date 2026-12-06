@@ -464,7 +464,9 @@ function createRevealGate({
         .then(() => showConfirm(win, options, controller.signal))
         .then(
           (result) => {
-            // An already-aborted signal resolves with no `response` key.
+            // A result from an aborted dialog (Electron before 45.5.0 omits `response`; 45.5.0 and later
+            // include it) arrives after `finish` already settled the decision, so it is ignored. A result
+            // that is not an abort reads Cancel through `cancelId` when `response` is absent.
             const idx = result && (result.response ?? result.cancelId);
             finish(idx === AFFIRM_INDEX ? 'confirmed' : 'denied', false);
           },
