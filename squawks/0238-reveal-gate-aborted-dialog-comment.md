@@ -1,10 +1,10 @@
 # Squawk 0238: The reveal gate's comment on an aborted dialog is out of date from Electron 45.5.0
 
-**Status**: deferred
+**Status**: completed
 **Type**: servicing
 **Severity**: routine
 **Reported**: 2026-12-06
-**Completed**: —
+**Completed**: 2026-12-06
 
 ## Report
 
@@ -36,11 +36,26 @@ Expected fix:
 
 ## Corrective Action
 
+- `src/main/reveal-gate.js`: the result handler's comment now covers both shapes (Electron before 45.5.0 omits
+  `response`; 45.5.0 and later include it) and says the result is ignored because `finish` already settled the decision.
+  No behaviour change.
+- `test/unit/reveal-gate.test.js`: the AC4 test is renamed (assertions unchanged) to say the no-`response` shape is what
+  older Electron returns. One new test: after a main-frame commit settled the first request as `gone`, a second request
+  holds the window's slot; a late `response: 1` from the first dialog does not confirm, does not release the second
+  request's slot, does not abort its signal, and stores no grant.
+
 ## Verification
+
+- Neuter check: with the settle-once guard in `finish` (`if (finished) return;`) replaced by `if (false) return;`, the new
+  test fails (44 tests, 1 fail); with the guard restored it passes (44 pass, 0 fail).
+- Gates on the staged tree: `npm test`, `npm run typecheck`, `npm run lint`, `npm run format:check` (see the hand-off).
 
 ## Sign-Off
 
+**Reviewer**: Reviewer agent (independent, diff-scoped review)
+**Verdict**: confirmed, no issues. `reveal-gate.js` changes one comment and no code; the comment matches `finish()` (settle-once, every `controller.abort()` raised inside it after `finished = true`) and the result handler. The AC4 test keeps its assertions under an accurate name. The new test uses the file's existing helpers, adds no production seam, and fails with the settle-once guard neutered (43 pass, 1 fail), independently re-run by the Reviewer. Gates on the staged tree: `npm test` 7,583 pass, 0 fail; typecheck, lint and format:check clean.
+**Commit**: the `squawk/0238: …` commit on `squawk/0238-reveal-gate-aborted-dialog-comment`
+
 ## Disposition
 
-**Deferred**: this was found while picking up Dependabot #316 (Electron 45.4.1 → 45.5.0). Revisit once that bump is on
-`main`. Before then the comment is still accurate.
+**Completed**: Electron 45.6.0 reached `main` in #316/#323, which was the revisit trigger.
