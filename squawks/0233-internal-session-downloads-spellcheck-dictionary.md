@@ -1,10 +1,10 @@
 # Squawk 0233: The internal session downloads a spellcheck dictionary from Google at launch
 
-**Status**: deferred
+**Status**: completed
 **Type**: defect
 **Severity**: routine
 **Reported**: 2026-12-05
-**Completed**: —
+**Completed**: 2026-12-06
 
 ## Report
 
@@ -42,17 +42,24 @@ Expected fix:
 
 ## Corrective Action
 
+- `src/main/session-runtime.js` `onSessionCreated`, internal branch: added `session.setSpellCheckerLanguages([])` after the two
+  deny-all permission handlers and before the early return. `applySpellcheck` is unchanged, so web and default sessions behave as before.
+- `test/unit/session-runtime.test.js`, "internal-session creation marks it and refuses every web-session wiring...": the
+  internal branch's logged calls were `[]` and are now `[['languages', []]]`.
+
 ## Verification
+
+- Test: the test above, existing and extended (it is the one that exercises the internal branch with a fake session recording `setSpellCheckerLanguages`).
+- Neuter check: with the call removed the test fails (27 pass, 1 fail); restored, 28 pass.
+- Gates on the staged tree: `npm test`, `npm run typecheck`, `npm run lint`, `npm run format:check` (results in the leg report).
+- Live net-log check, by the Flight Director on 2026-12-06 (Electron 45.4.1): a fresh-profile `npm run dev:automation` with `--log-net-log=<scratch>/netlog.json`, booted about 15 s and stopped by exact PID. The log has **0** `edgedl/chrome/dict` requests and no `gvt1.com` host. The same launch before the fix (Flight 2 leg 1) made the dictionary request about 45 ms after start.
 
 ## Sign-Off
 
+**Reviewer**: Reviewer agent (independent, diff-scoped batch review of the 2026-12-06 turnaround)
+**Verdict**: confirmed, no issues. The call sits in the internal branch of `onSessionCreated`, after both deny-all handlers and before the early return; web and default sessions are unchanged (`applySpellcheck` and `register-settings-ipc.js` skip internal sessions). The test's expected log goes from `[]` to `[['languages', []]]`, so it fails without the fix. Gates at review: `npm test` 7,587 tests (0 fail); typecheck, lint and format:check clean on the staged tree.
+**Commit**: the `squawk: turnaround 2026-12-06` commit on `squawk/turnaround-2026-12-06`
+
 ## Disposition
 
-**Deferred**: This was found mid-flight in Mission 25 Flight 2, and is outside that flight's measure-only charter
-(DD7). Revisit when Flight 2 lands (next squawk turnaround).
-
-Scope note for whoever completes it:
-- If the fix turns out to need a decision, escalate it. One example is whether internal pages should follow the
-  spellcheck setting instead of never spellchecking.
-- The opt-in path is a separate question, not this defect. Spellcheck **on** downloads from Google for web
-  sessions, by design, and the Settings copy may not say so.
+**Completed** in the 2026-12-06 turnaround.

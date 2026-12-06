@@ -279,6 +279,10 @@ function createSessionRuntime(deps) {
       // is sent (that is the web path's). Idempotent: installing twice replaces the same two handlers.
       session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
       session.setPermissionCheckHandler(() => false);
+      // Squawk 0233: Electron gives every session the language en-US and a session with languages downloads the
+      // Hunspell dictionary from Google at launch (setSpellCheckerEnabled(false) alone does not stop it). Internal
+      // pages never spellcheck, whatever the setting, so clear the languages (applySpellcheck skips this session).
+      session.setSpellCheckerLanguages([]);
       return;
     }
 

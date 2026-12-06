@@ -1,10 +1,10 @@
 # Squawk 0235: The TLS posture probe's setup can throw with a non-contract exit code
 
-**Status**: open
+**Status**: completed
 **Type**: defect
 **Severity**: routine
 **Reported**: 2026-12-05
-**Completed**: —
+**Completed**: 2026-12-06
 
 ## Report
 
@@ -31,10 +31,27 @@ Leave the `.then` chain as it is: top-level `await app.whenReady()` hangs on Ele
 
 ## Corrective Action
 
+Chose the `try`/`catch` over an early `uncaughtException` handler: it is scoped to exactly the three setup calls, leaves
+no process-wide hook behind, and needs no reasoning about which other throws it would swallow. The sweep, `mkdtempSync`
+and `app.setPath` now sit in one `try`; the `catch` prints one stderr line and runs `app.exit(2); process.exit(2)`.
+`userData` is `let ... = null`, and `removeUserData()` returns at once while it is null (`finish()` is only reachable
+after setup, but the guard keeps it safe). The `.then` chain is unchanged (no top-level await, squawk 0237). Pin: a
+wrap-insensitive source scan in `test/unit/tls-trace.test.js` requiring the three calls inside a `try` whose `catch`
+holds `app.exit(2); process.exit(2)`.
+
 ## Verification
+
+- Neuter check: replacing the `try {` with `if (true) {` turns the new test red (1 fail); restored, green.
+- Live: `TMPDIR=<scratch>/missing npm run tls-posture` printed `probe setup error: ENOENT ...` and exited 2.
+- Happy path: `npm run tls-posture` ran end to end through the chain (exit code follows the endpoint results; see
+  the gates run below).
 
 ## Sign-Off
 
+**Reviewer**: Reviewer agent (independent, diff-scoped batch review of the 2026-12-06 turnaround)
+**Verdict**: confirmed, no issues. The sweep, `mkdtempSync` and `setPath` sit in one try whose catch exits 2; `removeUserData()` returns early on `null`; the `.then` chain is untouched. The source-scan regex is wrap-insensitive and fails when the try is neutered. Gates at review: `npm test` 7,587 tests (0 fail); typecheck, lint and format:check clean on the staged tree.
+**Commit**: the `squawk: turnaround 2026-12-06` commit on `squawk/turnaround-2026-12-06`
+
 ## Disposition
 
-**Open**: logged from the Mission 25 Flight 2 debrief (`missions/25-post-quantum-readiness/flights/02-measure-browser-pq-posture/flight-debrief.md`, Action Items). Pick up at the next turnaround.
+**Completed** in the 2026-12-06 turnaround.

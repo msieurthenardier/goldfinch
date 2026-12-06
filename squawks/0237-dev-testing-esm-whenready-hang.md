@@ -1,10 +1,10 @@
 # Squawk 0237: Record that top-level `await app.whenReady()` hangs in an ESM Electron main (45.4.1)
 
-**Status**: open
+**Status**: completed
 **Type**: servicing
 **Severity**: routine
 **Reported**: 2026-12-05
-**Completed**: —
+**Completed**: 2026-12-06
 
 ## Report
 
@@ -26,10 +26,18 @@ Expected fix:
 
 ## Corrective Action
 
+Added a short subsection, "Writing an ES-module Electron main script", at the end of `docs/dev-testing.md`: the symptom, the `.then` workaround, "measured on Electron 45.4.1", and "re-check at the next Electron bump".
+
 ## Verification
+
+Reproduced on Electron 45.4.1 with a throwaway `.mjs` (`import { app } from 'electron'; await app.whenReady(); ...`) run under `timeout 20` with a scratch `XDG_CONFIG_HOME` and `--no-sandbox`: no `ready` output, killed by the timeout (exit 124). Control with `app.whenReady().then(...)`: printed `ready`, exit 0. Gates run on the staged tree.
 
 ## Sign-Off
 
+**Reviewer**: Reviewer agent (independent, diff-scoped batch review of the 2026-12-06 turnaround)
+**Verdict**: confirmed, no issues. The subsection is appended at the end of `docs/dev-testing.md`, with nothing else changed. The Developer reproduced the hang (exit 124 under `timeout 20`) against a `.then` control that exited 0. Gates at review: `npm test` 7,587 tests (0 fail); typecheck, lint and format:check clean on the staged tree.
+**Commit**: the `squawk: turnaround 2026-12-06` commit on `squawk/turnaround-2026-12-06`
+
 ## Disposition
 
-**Open**: logged from the Mission 25 Flight 2 debrief (`missions/25-post-quantum-readiness/flights/02-measure-browser-pq-posture/flight-debrief.md`, Action Items). Pick up at the next turnaround.
+**Completed** in the 2026-12-06 turnaround.
