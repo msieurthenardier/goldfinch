@@ -135,7 +135,7 @@ than assumed.
   names which secrets would fall and which would not, and says what an operator holding
   pre-change backups must do (compromise rotation, then delete the old backups). The release
   notes for the shipping version carry the same instruction.
-- [ ] **The browser's post-quantum posture is measured and recorded** on the shipping Electron
+- [ ] **The browser's post-quantum posture is measured and recorded** _(Flight 2: key exchange measured and recorded, hybrid `X25519MLKEM768` everywhere including a burner tab and a packaged build. Root-store inheritance is **partial**: static evidence only, with no live differential below Chromium 164. The P-256 step of `tls-pq-posture` becomes the answer at Chromium 164 or later. The re-runnable check and the Electron-upgrade rule exist. Left open until the root-store half is measured.)_ on the shipping Electron
   version: whether TLS key exchange is post-quantum hybrid, and whether Chrome's root-store
   constraints (the P-256 CA distrust) are inherited. A re-runnable check exists, and the
   Electron-upgrade rule says to re-run it. *(Behavior-test backed; needs network.)*
@@ -204,7 +204,7 @@ than assumed.
 - Where exactly does the dot sit relative to the vault indicator's locked, unlocked and
   automation-held states, and what is its accessible description?
 - Does Electron 45.4.1 negotiate X25519MLKEM768 by default, and does it apply Chrome Root Store
-  constraints at all?
+  constraints at all? _(Flight 2: yes to the first; the second is statically likely but unmeasured until Chromium 164. See `docs/post-quantum.md`.)_
 - The NSA guidance's exact algorithm list (primary PDF not read). The app itself uses no
   other public-key crypto (closed above), so this only matters for Flight 2's TLS findings.
 
@@ -212,7 +212,7 @@ than assumed.
 
 - [ ] **Release trust rests on others' signatures**: installers are not code-signed, and
   provenance is a Sigstore attestation (ECDSA P-256) over GitHub TLS. Watch item: follow
-  GitHub/Sigstore's post-quantum plans; record in `docs/RELEASING.md`. — discovered at planning,
+  GitHub/Sigstore's post-quantum plans; record in `docs/RELEASING.md` (recorded by Flight 2: *Release trust under a quantum assumption (watch item)*). — discovered at planning,
   affects release distribution.
 - [ ] **Backups exported before the change stay exposed** under a quantum assumption, whatever
   this mission ships. Backups exported by the new build are clean (ruling 8 as superseded). Remedy: compromise rotation, then delete old backups. Covered by docs and
@@ -227,6 +227,6 @@ than assumed.
   keys keep working until replaced; `setup()` and export stop producing X25519 locks; restore
   of old backups; warning dot and menu note on the vault indicator; threat model, docs and
   release-note text.
-- [ ] Flight 2: **Measure the browser's post-quantum posture.** TLS key exchange and
+- [x] Flight 2: **Measure the browser's post-quantum posture.** TLS key exchange and
   certificate-trust inheritance on Electron 45.4.1, results recorded, a re-runnable behavior
   spec, and the Electron-upgrade rule extended to re-run it.

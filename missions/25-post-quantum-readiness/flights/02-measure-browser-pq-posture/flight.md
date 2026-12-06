@@ -1,6 +1,6 @@
 # Flight: Measure the Browser's Post-Quantum Posture
 
-**Status**: in-flight
+**Status**: landed
 **Mission**: [Post-Quantum Readiness](../../mission.md)
 
 ## Contributing to Criteria
@@ -279,12 +279,12 @@ a future reader asking "is Goldfinch post-quantum?" needs one page.
 > **Note:** These are tentative suggestions, not commitments. Legs are planned and created one at a time as the flight
 > progresses. This list will evolve based on discoveries during implementation.
 
-- [ ] `measure-posture`: In-app measurement of key exchange in two jars (page text plus net log), the root-store
+- [x] `measure-posture`: In-app measurement of key exchange in two jars (page text plus net log), the root-store
       differential, and the version stamp. Results go in the flight log, followed by the divert gate.
-- [ ] `record-and-standing-check`: the probe script and `npm run tls-posture`, `docs/post-quantum.md`, the
+- [x] `record-and-standing-check`: the probe script and `npm run tls-posture`, `docs/post-quantum.md`, the
       `RELEASING.md` watch item, the `CLAUDE.md` Electron-upgrade clause, and the `tls-pq-posture` spec finalised and
       run.
-- [ ] `hat-and-alignment` _(optional)_: The operator checks `kex=` in a packaged build and in a burner tab, and reads
+- [x] `hat-and-alignment` _(optional)_: The operator checks `kex=` in a packaged build and in a burner tab, and reads
       the new document.
 
 ---
@@ -293,10 +293,10 @@ a future reader asking "is Goldfinch post-quantum?" needs one page.
 
 ### Completion Checklist
 
-- [ ] All legs completed
+- [x] All legs completed
 - [ ] Code merged
-- [ ] Tests passing (`npm test`, typecheck, lint, format:check on the staged tree)
-- [ ] Documentation updated (`docs/post-quantum.md`, `docs/RELEASING.md`, `CLAUDE.md`)
+- [x] Tests passing (`npm test`, typecheck, lint, format:check on the staged tree)
+- [x] Documentation updated (`docs/post-quantum.md`, `docs/RELEASING.md`, `CLAUDE.md`)
 
 ### Verification
 

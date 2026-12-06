@@ -369,3 +369,23 @@ choice, not this flight's subject.
        which is deliberate (unmeasured is not proven hybrid) but should be said.
     4. The test fixture's `ip=` line holds a dummy value. Not a leak.
   - Both legs set to `completed`; the flight stays `in-flight` until the HAT leg.
+- **2026-12-05, leg 3 `hat-and-alignment`: all four ACs passed.** Interactive leg: the Flight Director guided the
+  operator, with no Developer and no Reviewer.
+  - **AC1, burner tab.** Dev launch on a scratch profile; burner tab on `www.cloudflare.com/cdn-cgi/trace`. The
+    operator reported "pass" without quoting the lines, so the doc records an ML-KEM hybrid with the exact value not
+    recorded.
+  - **AC2, packaged build.** A fresh `npm run pack` from commit `20f223e`, launched with `HOME` and
+    `XDG_CONFIG_HOME` both redirected to scratch, `--no-sandbox`, Wayland per `decideOzonePlatform`, and no dead proxy
+    (the real network was needed). The operator read `tls=TLSv1.3` and `kex=X25519MLKEM768` on both trace hosts, with
+    uag `Chrome/156.0.8078.100 Electron/45.4.1`.
+  - **AC3.** The Flight Director filled in the burner and packaged rows in `docs/post-quantum.md`.
+  - **AC4.** The operator read the doc: "looks good". No changes requested.
+  - **Hygiene.** Both instances were stopped by exact PID, and no Goldfinch process remains. A slip: the dev
+    instance's environment check was chained with `;` before the kill and read 0. The PID was nonetheless the only
+    Electron main, a child of the launcher started a minute earlier for this scratch profile. Next time, verify first
+    and kill only on success.
+- **Flight landed.**
+  - Mission criterion *The browser's post-quantum posture* is left unchecked and annotated: key exchange is done, and
+    the root store is partial until Chromium 164.
+  - The mission's Flight 2 entry is checked off, and the release-trust known issue is annotated as recorded.
+  - `[COMPLETE:flight]`

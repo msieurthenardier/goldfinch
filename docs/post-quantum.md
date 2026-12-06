@@ -29,14 +29,14 @@ The far end (Cloudflare's `/cdn-cgi/trace` page) reports the group it actually n
 | Net log, TCP handshakes to the trace hosts | three of three `key_exchange_group` 4588 (`X25519MLKEM768`) |
 | Net log, QUIC sessions to `www.cloudflare.com` | ServerHello key share 0x11EC (`X25519MLKEM768`) |
 | Main process (`npm run tls-posture`) | both endpoints `X25519MLKEM768`, exit 0 |
-| Burner tab | pending operator check |
-| Packaged build | pending operator check |
+| Burner tab, `www.cloudflare.com` trace | `tls=TLSv1.3`, `kex=` an ML-KEM hybrid (operator reported pass; exact value not recorded), read by the operator, 2026-12-05 (dev launch) |
+| Packaged build (`npm run pack`, Linux, scratch profile), both trace hosts | `tls=TLSv1.3 kex=X25519MLKEM768` on both, `uag` Chrome/156.0.8078.100 Electron/45.4.1, read by the operator, 2026-12-05 |
 
 A classical group on some other host (for example a Google cache host that chose X25519) is that server's choice and
 is not a statement about the client.
 
 Source: `missions/25-post-quantum-readiness/flights/02-measure-browser-pq-posture/flight-log.md`, `### measure-posture`
-and `### record-and-standing-check`.
+`### record-and-standing-check` and `### hat-and-alignment`.
 
 ## Certificate trust
 
