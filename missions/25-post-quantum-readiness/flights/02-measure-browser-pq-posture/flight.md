@@ -1,6 +1,6 @@
 # Flight: Measure the Browser's Post-Quantum Posture
 
-**Status**: ready
+**Status**: in-flight
 **Mission**: [Post-Quantum Readiness](../../mission.md)
 
 ## Contributing to Criteria
