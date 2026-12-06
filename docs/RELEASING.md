@@ -337,6 +337,19 @@ and a launch that passed passes again.
 effect (`docs/dev-testing.md` *Packaged build on a dev host*; observe the effect from outside the app). When
 in doubt it goes in the refused table.
 
+## Release trust under a quantum assumption (watch item)
+
+- **Installers are not code-signed.** What lets a downloader trust an installer is the GitHub attestation (Sigstore;
+  the signature is ECDSA P-256) plus GitHub's own TLS when the file is fetched. Both rest on classical public-key
+  cryptography, so a future quantum computer that breaks elliptic curves would weaken them.
+- **What to watch:** GitHub's and Sigstore's plans for post-quantum signatures and TLS key exchange, and any
+  platform signing (Authenticode, Apple notarization) the project later adopts.
+- **No action today.** This is the mission's Known Issue (Mission 25), not a defect.
+- `log-net-log` appears in the launch-switches table below as refused and unmeasured. The dev launch honours it (the
+  post-quantum measurement uses it); its refusal in a packaged build stays unmeasured as a removal effect.
+
+The rest of the picture (vault, TLS key exchange, certificate trust) is in [`post-quantum.md`](post-quantum.md).
+
 ## Release checklist: by-eye items
 
 Things the development host (Linux under WSL) cannot show, carried from Mission 23's flights. Each has one owner
