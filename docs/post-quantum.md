@@ -30,7 +30,9 @@ The far end (Cloudflare's `/cdn-cgi/trace` page) reports the group it actually n
 | Net log, QUIC sessions to `www.cloudflare.com` | ServerHello key share 0x11EC (`X25519MLKEM768`) |
 | Main process (`npm run tls-posture`) | both endpoints `X25519MLKEM768`, exit 0 |
 | Burner tab, `www.cloudflare.com` trace | `tls=TLSv1.3`, `kex=` an ML-KEM hybrid (operator reported pass; exact value not recorded), read by the operator, 2026-12-05 (dev launch) |
-| Packaged build (`npm run pack`, Linux, scratch profile), both trace hosts | `tls=TLSv1.3 kex=X25519MLKEM768` on both, `uag` Chrome/156.0.8078.100 Electron/45.4.1, read by the operator, 2026-12-05 |
+| Packaged build (`npm run pack`, Linux, scratch profile, unsandboxed: `--no-sandbox`, required for an unpacked build on a dev host), both trace hosts | `tls=TLSv1.3 kex=X25519MLKEM768` on both, `uag` Chrome/156.0.8078.100 Electron/45.4.1, read by the operator, 2026-12-05 |
+
+Sandboxed, Windows and macOS packaged builds were not read.
 
 A classical group on some other host (for example a Google cache host that chose X25519) is that server's choice and
 is not a statement about the client.
@@ -98,7 +100,7 @@ need another host.
 At every Electron bump (see `CLAUDE.md`, App database section), and updating the version stamp above as part of it:
 
 - `npm run tls-posture`: seconds, needs network, not part of `npm test`. Prints one line per endpoint and a versions
-  line. Exit 0: every endpoint negotiated an ML-KEM hybrid. 1: a classical group. 2: a fetch failed (network); a
+  line. Exit 0: every endpoint negotiated an ML-KEM hybrid. 1: a classical group, or no `kex=` line in the response. 2: a fetch failed (network); a
   failure outranks a classical result, so an outage never reads as a regression.
 - `/mission-control:behavior-test tls-pq-posture`: the in-app measurement (two jars, net log) and the root-store steps.
 

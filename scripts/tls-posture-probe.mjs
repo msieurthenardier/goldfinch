@@ -16,15 +16,24 @@ const TIMEOUT_MS = 15_000;
 const PREFIX = 'goldfinch-tls-posture-';
 // Chromium writes a few state files after app.exit() returns control, so a finished run's
 // directory can reappear with a handful of small files; sweep any such leftovers first.
-for (const name of fs.readdirSync(os.tmpdir())) {
-  if (name.startsWith(PREFIX)) {
-    fs.rmSync(path.join(os.tmpdir(), name), { recursive: true, force: true });
+// Any throw here is "cannot measure": exit 2, the contract's code, not Node's own.
+let userData = null;
+try {
+  for (const name of fs.readdirSync(os.tmpdir())) {
+    if (name.startsWith(PREFIX)) {
+      fs.rmSync(path.join(os.tmpdir(), name), { recursive: true, force: true });
+    }
   }
+  userData = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX));
+  app.setPath('userData', userData);
+} catch (err) {
+  console.error(`probe setup error: ${err instanceof Error ? err.message : String(err)}`);
+  app.exit(2);
+  process.exit(2);
 }
-const userData = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX));
-app.setPath('userData', userData);
 
 function removeUserData() {
+  if (userData === null) return;
   try {
     fs.rmSync(userData, { recursive: true, force: true });
   } catch {

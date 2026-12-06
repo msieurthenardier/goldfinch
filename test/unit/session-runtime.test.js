@@ -185,7 +185,8 @@ test('internal-session creation marks it and refuses every web-session wiring ex
   assert.equal(typeof handlers.permissionCheck, 'function');
   assert.deepEqual(counts, { beforeRequest: 0, beforeSendHeaders: 0, headersReceived: 0 });
   assert.equal(session.cookies.listenerCount('changed'), 0);
-  assert.deepEqual(h.log, []);
+  // Squawk 0233: the only logged call is the spellcheck-languages clear (no dictionary download).
+  assert.deepEqual(h.log, [['languages', []]]);
   // Mission 20 Flight 2 Leg 2 (DD6): the internal session NEVER gets an
   // observer — the early return above precedes the install site entirely.
   assert.equal(counts.certVerifyProc, undefined);

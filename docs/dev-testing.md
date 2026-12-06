@@ -374,3 +374,7 @@ uploaded anywhere.
 - `tests/behavior/` — behavior specs, driven against the running app over the MCP surface.
 - `npm run a11y` — the audit above; live GUI required.
 - `npm run lint` / `npm run typecheck` / `npm run format:check` (or `npm run format` to fix) round out the local gate set that CI also runs.
+
+## Writing an ES-module Electron main script
+
+A top-level `await app.whenReady()` in an `.mjs` main script hangs and never resolves, so the script never reaches `ready`. Use `app.whenReady().then(() => { … })` instead, as `scripts/tls-posture-probe.mjs` does. Measured on Electron 45.4.1 (`.then` reaches ready; the top-level await timed out at 20 s); re-check at the next Electron bump.

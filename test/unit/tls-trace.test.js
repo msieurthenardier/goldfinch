@@ -46,3 +46,13 @@ test('probeExitCode: 0 all hybrid, 1 classical, 2 failure or nothing measured', 
   assert.equal(probeExitCode(null), 2);
   assert.equal(probeExitCode([null]), 2);
 });
+
+test('probe setup sits inside a try whose catch exits 2 (squawk 0235)', () => {
+  const fs = require('node:fs');
+  const src = fs.readFileSync(require('node:path').join(__dirname, '../../scripts/tls-posture-probe.mjs'), 'utf8');
+  const m = src.match(
+    /try\s*\{(?:(?!\n\}\s*catch)[\s\S])*?readdirSync\(os\.tmpdir\(\)\)(?:(?!\n\}\s*catch)[\s\S])*?mkdtempSync\((?:(?!\n\}\s*catch)[\s\S])*?app\.setPath\(\s*'userData'(?:(?!\n\}\s*catch)[\s\S])*?\n\}\s*catch\s*\(\w+\)\s*\{([\s\S]*?)\n\}/
+  );
+  assert.ok(m, 'setup (sweep, mkdtemp, setPath) must be inside try/catch');
+  assert.match(m[1], /app\.exit\(\s*2\s*\)\s*;\s*process\.exit\(\s*2\s*\)/);
+});
