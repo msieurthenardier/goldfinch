@@ -3,7 +3,7 @@
 **Slug**: `tls-pq-posture`
 **Status**: active
 **Created**: 2026-12-05
-**Last Run**: 2026-12-06-00-13-49 — pass (8 pass, step 7 skipped below Chromium 164) on Electron 45.4.1 / Chromium 156.0.8078.100; run log `tls-pq-posture/runs/2026-12-06-00-13-49.md`
+**Last Run**: 2026-12-06-03-08-01 — pass (8 pass, step 7 skipped) on Electron 45.5.0 / Chromium 156.0.8078.109, the 45.4.1 → 45.5.0 bump's re-measure; run log `tls-pq-posture/runs/2026-12-06-03-08-01.md`. Previous: 2026-12-06-00-13-49 on 45.4.1.
 
 ## Intent
 
@@ -49,6 +49,8 @@ with network. It is re-run at every Electron upgrade (CLAUDE.md, App database se
   - Census titles can still read "New tab" seconds after `loadState ok`. Don't assert on titles.
   - The launch logs hold the minted keys: redact them after the run. The trace pages and the net log hold the host's
     public IP: never quote it, and redact the evidence before sharing it.
+  - After the run, the trace pages, screenshots and net log still hold the host's public IP. Delete or redact the
+    evidence directory before sharing anything from it.
   - `www.cloudflare.com` usually answers over HTTP/3, so steps 1 and 3 prove the QUIC handshake. The TCP proof is
     step 2 (`http/2`) and step 4.
 - Each trace host is opened **once per jar per launch** (no TLS resumption or connection reuse hides a handshake).
@@ -76,7 +78,7 @@ with network. It is re-run at every Electron upgrade (CLAUDE.md, App database se
 | 6 | **P-256 step.** From the shell, confirm the site's chain is unchanged: `openssl s_client -connect www.google.com:443 -servername www.google.com -showcerts </dev/null`, then `openssl x509 -noout -subject -issuer -text` on each certificate. The recorded chain (2026-12-05): leaf `www.google.com` (P-256), issuer `Google Trust Services WE2` (CA, **ECDSA P-256 `prime256v1`**, pathlen 0), issuer `GTS Root R4` (P-384, cross-signed by `GlobalSign Root CA`). In the default jar, `openTab` `https://www.google.com/`; wait; `enumerateTabs`; then `captureWindow`. **Never press Proceed.** | **Stale check first:** if the chain no longer has a P-256-keyed CA certificate, the step is **stale**: stop and report, not fail. Otherwise: **Chromium below 164** (the version in `npm run tls-posture`'s output), **or a run date before 2027-03-15 00:00 UTC** (the announced start; a Chromium 164 build may carry the constraint with that date in it, so it would still accept the chain): `loadState: 'ok'`, `security: 'secure'`: a baseline, not the test (the distrust is not yet in force). **Chromium 164 or later and a run date on or after 2027-03-15 UTC:** `loadState: 'cert-blocked'`, `security: 'none'` and the `captureWindow` shows the certificate interstitial. A secure result there is a **fail**: Electron does not apply Chrome's Root Store constraints. |
 | 7 | _(At Chromium 164 or later and on or after 2027-03-15 UTC only, the same gate as step 6. The version source is the trace page's `uag` line or the `npm run tls-posture` output. Below 164, record the step as skipped.)_ Re-check steps 1-3's trace hosts: their chains also pass through a P-256 intermediate (`Google Trust Services WE1`), so they may now be blocked. | If blocked, record it and pick another trace host for the key-exchange steps; this is expected, not a fail. |
 | 8 | Run `openssl x509 -noout -text` on the P-256 CA of step 6 and record the key type, `ca-certificates` version (`dpkg -s ca-certificates`; on a non-Debian host, the OS's own package record for its CA bundle) and date in the run log. | The key type is `prime256v1`. |
-| 9 | Compare the Electron and Chromium versions printed by `npm run tls-posture` with the versions in the stamp of `docs/post-quantum.md`. | The script exited 0, both its `kex=` values contain `MLKEM`, and its versions equal the document's "Measured on" versions. A mismatch means the document needs re-recording, and the step fails until it is updated. |
+| 9 | **After an Electron bump, first re-record `docs/post-quantum.md` from this run** (stamp, session rows, the static Electron check at the new tag; rows only the operator can read, the burner tab and the packaged build, keep their old stamp with a "not re-read" note). Then compare the Electron and Chromium versions printed by `npm run tls-posture` with the versions in the stamp of `docs/post-quantum.md`. | The script exited 0, both its `kex=` values contain `MLKEM`, and its versions equal the document's "Measured on" versions. A mismatch means the document needs re-recording, and the step fails until it is updated. |
 
 ## Out of Scope
 

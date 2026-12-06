@@ -3,7 +3,7 @@
 **Slug**: `third-party-cookie-isolation`
 **Status**: active
 **Created**: 2026-10-05
-**Last Run**: 2026-11-19: pass on **Electron 45.4.1** / Chrome 156.0.8078.100 (14/14 judged, step 9 struck; two restarts attested; teardown ran in full). This is the gate run for the 45.3.3 → 45.4.1 bump (Mission 24 Flight 1). [run log](third-party-cookie-isolation/runs/2026-11-19-04-01-53.md)
+**Last Run**: 2026-12-06: pass on **Electron 45.5.0** / Chrome 156.0.8078.109 (14/14 judged, step 9 struck; two restarts attested; teardown ran in full). This is the gate run for the 45.4.1 → 45.5.0 bump (Dependabot #316). [run log](third-party-cookie-isolation/runs/2026-12-06-03-13-05.md). Previous: 2026-11-19 on 45.4.1.
 
 ## Intent
 
@@ -37,7 +37,7 @@ Unit tests can't cover this. The behavior lives in Chromium's network-service co
   - Record **this run's own** main PID at launch: the electron child of the launched wrapper. The isolated profile can coexist with an operator's dev instance, so never match any electron or goldfinch process by name. After each restart, **track the new PID** (the process listening on `{port}`: `ss -ltnp "sport = :{port}"`); under `dev:automation` the relaunched child is an orphan of the old npm wrapper, which is acceptable.
   - `appQuit()` is used **only for final teardown** (last step), never for a restart. Wait for the PID to exit before declaring teardown done.
   - This is an **admin** spec: the chrome privacy panel is read via `getChromeTarget`.
-- **Recorded PIDs and scratch path.** Use a literal scratch path of the form `/tmp/behavior-tests/goldfinch/third-party-cookie-isolation/<run-timestamp>/xdg`, written out in full in every command. Record the app's main PID and the fixture's PID at launch (each into a small file under the evidence directory, and in the Executor's notes), so teardown can name them literally.
+- **Recorded PIDs and scratch path.** Use a literal scratch path of the form `/tmp/behavior-tests/goldfinch/third-party-cookie-isolation/<run-timestamp>/xdg`, written out in full in every command. Record the app's main PID and the fixture's PID at launch (each into a small file under the evidence directory, and in the Executor's notes), so teardown can name them literally. The fixture's PID is the **listener's** PID from `ss -ltnp "sport = :{fx}"`, checked with `ps -p <pid> -o args` (it shows `serve.mjs`): a PID taken from `$!` in a compound command is the shell wrapper's (2026-12-06 run). `--ignore-certificate-errors` in the app's arguments is expected: `scripts/insecure-tls-flag.mjs` maps `--insecure-tls-fixtures` to it.
 - **Evidence files for process checks.** The same-PID, old-PID-exited and new-PID-listening checks (steps 10, 14, 15) are each backed by a saved capture file in the evidence directory, written from `ps -p <pid>` and `ss -ltnp "sport = :{port}"` output (named in each step). Executor prose alone is not evidence.
 - **Jar.** All pages open in a persistent container jar (e.g. `personal`; pass its `jarId` to `openTab`), never Burner.
 - **Shields at defaults.** All strategies on, `pausedSites: []`, so isolation is in force from the first launch.

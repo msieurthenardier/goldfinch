@@ -16,7 +16,9 @@ Mission 25 (Flights 1 and 2) is the source. This page is the one place the answe
 
 ## TLS key exchange
 
-> **Measured on Electron 45.4.1 / Chromium 156.0.8078.100**, 2026-12-05, dev launch on Linux.
+> **Measured on Electron 45.5.0 / Chromium 156.0.8078.109**, 2026-12-06, dev launch on Linux. This is the re-measure for
+> the 45.4.1 → 45.5.0 bump; the first measurement was on 45.4.1 on 2026-12-05. The burner-tab and packaged-build rows
+> below were read by the operator on 45.4.1 and were not re-read on 45.5.0.
 
 The far end (Cloudflare's `/cdn-cgi/trace` page) reports the group it actually negotiated with the client as
 `kex=`. Chromium's net log gives the same answer from the client side.
@@ -48,7 +50,7 @@ question: which certificate authorities the app believes.
 - Chromium 156's source tree holds Chrome's Root Store (100 roots) and its dated constraints, for example the
   HiPKI Root CA - G1 cutoff.
 - Upstream enables the Chrome Root Store by default on Linux from Chrome 114 (the root store FAQ).
-- **Static evidence, not a runtime measurement:** Electron v45.4.1 contains no patch, build argument or feature
+- **Static evidence, not a runtime measurement:** Electron v45.5.0 (as v45.4.1 before it) contains no patch, build argument or feature
   override that mentions the Chrome Root Store, and passes Chromium's default certificate-verifier parameters through
   unchanged. Details and URLs below.
 
@@ -57,18 +59,18 @@ question: which certificate authorities the app believes.
 distrusted or dropped now serve chains cross-signed to roots Chrome keeps. So there is no live differential on this
 build, and the net log shows no verification-procedure events that could say which list was used.
 
-**Static check of Electron at tag v45.4.1** (reading source only):
+**Static check of Electron at tag v45.5.0** (reading source only; first done at v45.4.1, re-checked at the bump):
 
-- `patches/chromium/` has 301 patches. None mentions `root_store`, `ChromeRootStore` or `chrome_root_store`. The only
+- `patches/chromium/` has 296 patches (301 at v45.4.1). None mentions `root_store`, `ChromeRootStore` or `chrome_root_store`. The only
   certificate-verification patch,
-  [`network_service_allow_remote_certificate_verification_logic.patch`](https://github.com/electron/electron/blob/v45.4.1/patches/chromium/network_service_allow_remote_certificate_verification_logic.patch)
+  [`network_service_allow_remote_certificate_verification_logic.patch`](https://github.com/electron/electron/blob/v45.5.0/patches/chromium/network_service_allow_remote_certificate_verification_logic.patch)
   (lines 164-178), wraps the verifier in a remote one that Electron's `setCertificateVerifyProc` API feeds; it
   delegates to the stock verifier underneath.
 - Electron builds its default network context with Chromium's own parameters:
-  [`shell/browser/net/system_network_context_manager.cc` lines 181-185](https://github.com/electron/electron/blob/v45.4.1/shell/browser/net/system_network_context_manager.cc#L181-L185)
+  [`shell/browser/net/system_network_context_manager.cc` lines 181-185](https://github.com/electron/electron/blob/v45.5.0/shell/browser/net/system_network_context_manager.cc#L181-L185)
   (`content::GetCertVerifierParams` with default creation parameters). See also
-  [`network_context_service.cc` lines 46-49](https://github.com/electron/electron/blob/v45.4.1/shell/browser/net/network_context_service.cc#L46-L49).
-- [`build/args/all.gn`](https://github.com/electron/electron/blob/v45.4.1/build/args/all.gn) and the other
+  [`network_context_service.cc` lines 46-49](https://github.com/electron/electron/blob/v45.5.0/shell/browser/net/network_context_service.cc#L46-L49).
+- [`build/args/all.gn`](https://github.com/electron/electron/blob/v45.5.0/build/args/all.gn) and the other
   `build/args/*.gn` files set no root-store or NSS argument; `shell/` has no `base::Feature` override that touches
   certificate verification (its `FeatureList` uses are the D-Bus secret portal, the macOS keychain key provider and a
   network data migration).
