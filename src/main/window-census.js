@@ -17,7 +17,7 @@
  *
  * @typedef {{ isVisible?: () => boolean, getView?: () => any } | null | undefined} ManagerLike
  * @typedef {{ win: { id: number, [k: string]: any }, chromeView: { webContents: any, [k: string]: any }, tabViews?: Map<number, any>, activeTabWcId?: number | null, bootConfigServed?: boolean, findOverlay?: ManagerLike, sheet?: ManagerLike, [k: string]: any }} RecordLike
- * @typedef {{ windowId: number, chromeWcId: number, booted: boolean, activeTabWcId: number | null, lastFocused: boolean, sheetWcId?: number, sheetVisible: boolean, findWcId?: number, findVisible: boolean, savePromptVisible: boolean, savePromptPaused: boolean, chromePid: number | null, recoveryPaused: boolean }} WindowCensusRow
+ * @typedef {{ windowId: number, chromeWcId: number, booted: boolean, activeTabWcId: number | null, lastFocused: boolean, sheetWcId?: number, sheetVisible: boolean, findWcId?: number, findVisible: boolean, savePromptVisible: boolean, savePromptPaused: boolean, chromePid: number | null, recoveryPaused: boolean, keyboardFocus: 'chrome' | 'tab' | 'sheet' | 'find' | 'save-prompt' | null }} WindowCensusRow
  * @typedef {{ popupWcId: number, openerWindowId: number, url: string, title: string }} PopupCensusEntry
  */
 
@@ -100,6 +100,61 @@ function chromePidOf(wc) {
 }
 
 /**
+ * Whether a webContents holds the keyboard. A missing, destroyed (or whose
+ * `isDestroyed` throws) handle, or a missing/throwing `isFocused`, is NOT focused.
+ * @param {any} wc
+ * @returns {boolean}
+ */
+function focused(wc) {
+  if (!wc) return false;
+  try {
+    if (wc.isDestroyed?.()) return false;
+  } catch {
+    return false;
+  }
+  try {
+    return typeof wc.isFocused === 'function' ? !!wc.isFocused() : false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sortie 11 DD7 — which of the window's views holds the keyboard, from each view's
+ * `webContents.isFocused()`: chrome, then any tab guest (active or not — the field
+ * says which KIND of view), then sheet, find overlay, save prompt; first true wins,
+ * `null` when none does. This, NOT a view's `document.activeElement`, is the read for
+ * whether a key lands in a view: `activeElement` moves inside a document without that
+ * view holding the keyboard. No wcId is exposed (the save prompt's census rule).
+ * Never throws.
+ * @param {RecordLike} rec
+ * @returns {'chrome' | 'tab' | 'sheet' | 'find' | 'save-prompt' | null}
+ */
+function keyboardFocusOf(rec) {
+  try {
+    if (focused(rec.chromeView?.webContents)) return 'chrome';
+    if (rec.tabViews instanceof Map) {
+      for (const entry of rec.tabViews.values()) {
+        if (focused(entry?.view?.webContents)) return 'tab';
+      }
+    }
+    /** @type {[ManagerLike, 'sheet' | 'find' | 'save-prompt'][]} */
+    const overlays = [
+      [rec.sheet, 'sheet'],
+      [rec.findOverlay, 'find'],
+      [rec.savePrompt, 'save-prompt']
+    ];
+    for (const [mgr, name] of overlays) {
+      const view = typeof mgr?.getView === 'function' ? mgr.getView() : null;
+      if (focused(view?.webContents)) return name;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * DD2's per-window rows, derived AT CALL TIME.
  *
  * ZERO STATE: nothing is cached, there is no rebuild trigger, and nothing to
@@ -162,7 +217,8 @@ function buildWindowCensus(records, lastFocusedRecord, popupEntries) {
       // (null once it has gone and before a reload lands) and whether this
       // window's chrome recovery has stopped for its lifetime (DD6).
       chromePid: chromePidOf(rec.chromeView?.webContents),
-      recoveryPaused: !!rec.chromeRecoveryPaused
+      recoveryPaused: !!rec.chromeRecoveryPaused,
+      keyboardFocus: keyboardFocusOf(rec)
     };
     // ABSENT ⇒ never created. Assigned conditionally so the key does not exist at
     // all (rather than existing as undefined/null) — pinned by test.

@@ -505,7 +505,7 @@ interface GoldfinchBridge {
   tabNavigate(payload: { wcId: number; verb: string; args?: any[] }): void;
   /** M17 F1 L1 (DD2/DD4): the F6 focus-entry gesture — no wcId argument, main
    * resolves the sender window's OWN active tab. Resolves whether OS focus moved. */
-  focusActiveGuest(): Promise<boolean>;
+  focusActiveGuest(edge?: 'first' | 'last'): Promise<boolean>;
   /** Atomic activation: set-bounds + show incoming, hide outgoing (fire-and-forget). */
   tabSetActive(wcId: number, bounds: { x: number; y: number; width: number; height: number }): void;
   /** Update bounds of a web tab view (fire-and-forget). */

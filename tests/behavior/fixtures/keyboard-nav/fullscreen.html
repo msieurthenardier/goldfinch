@@ -1,0 +1,22 @@
+<!--
+  keyboard-nav fixture (sortie 11 Leg 2 - chrome-guest-keyboard-nav behavior spec,
+  the fullscreen row). An input (#fsa), a button (#fs) that requests HTML
+  fullscreen on the document element when clicked, and a second input (#fsz),
+  in that DOM order - no other focusables. While fullscreen the guest covers
+  the window, so the spec's Tab-past-the-last / Shift+Tab-before-the-first rows
+  must wrap inside the page (#fsz -> #fsa, #fsa -> #fsz) and never reach the
+  hidden chrome.
+-->
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>keyboard-nav: fullscreen</title>
+  </head>
+  <body>
+    <h1>keyboard-nav fixture - fullscreen</h1>
+    <input id="fsa" type="text" aria-label="first field" />
+    <button id="fs" type="button" onclick="document.documentElement.requestFullscreen()">fullscreen</button>
+    <input id="fsz" type="text" aria-label="last field" />
+  </body>
+</html>

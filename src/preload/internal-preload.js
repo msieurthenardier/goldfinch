@@ -14,7 +14,7 @@
 // main-side origin check anyway.
 
 const { contextBridge, ipcRenderer } = require('electron');
-const { tabBoundary } = require('../shared/tab-boundary');
+const { tabBoundary, tabSequence } = require('../shared/tab-boundary');
 
 // The internal-origin allowlist (Flight 5, extended Flight 3 F3). The trust boundary is
 // "internal page vs web," NOT "settings vs downloads vs jars" — every inhabitant is an
@@ -43,17 +43,35 @@ if (INTERNAL_ORIGINS.has(location.origin)) {
   // structurally identical on this path (the source-pin test asserts both).
   const nativeAddEventListener = window.addEventListener.bind(window);
   const nativePreventDefault = Event.prototype.preventDefault;
+  const nativeFocus = HTMLElement.prototype.focus;
   nativeAddEventListener(
     'keydown',
     (event) => {
-      if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+      if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey) return;
       const direction = event.shiftKey ? 'backward' : 'forward';
       if (!tabBoundary(document, direction).atBoundary) return;
       nativePreventDefault.call(event);
+      // A held Tab is swallowed at the edge without a second handoff (sortie 11 DD4).
+      if (event.repeat) return;
       ipcRenderer.send('guest-tab-boundary', { direction });
     },
     true
   );
+
+  // Sortie 11 DD4: main asks the guest to take its own first / last tabbable (chrome -> page Tab,
+  // and the HTML-fullscreen wrap). Inbound main->guest message: the payload is type-checked, the
+  // focus uses the captured native, and a throw (SVG <a href>, detached node) stays inside.
+  ipcRenderer.on('tab-focus-edge', (_e, payload) => {
+    const edge = payload && payload.edge;
+    if (edge !== 'first' && edge !== 'last') return;
+    try {
+      const seq = tabSequence(document);
+      if (seq.length === 0) return;
+      nativeFocus.call(edge === 'first' ? seq[0] : seq[seq.length - 1]);
+    } catch {
+      // nothing to focus
+    }
+  });
 
   // DD5: listener-handle map — lets on() return a numeric handle and off(h) remove
   // the exact wrapper, preventing accumulation across guest reloads (electronmon

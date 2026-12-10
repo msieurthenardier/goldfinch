@@ -61,7 +61,8 @@ test('window-census: one record → one row carrying every AC5 field', () => {
     sheetWcId: 77,
     findWcId: 88,
     chromePid: null,
-    recoveryPaused: false
+    recoveryPaused: false,
+    keyboardFocus: null
   });
 });
 
@@ -370,4 +371,125 @@ test('window-census (popups): malformed entries (no numeric popupWcId) are skipp
   ]);
   assert.equal(rows.length, 2, 'only the well-formed entry appended');
   assert.equal(rows[1].popupWcId, 701);
+});
+
+// ---------------------------------------------------------------------------
+// keyboardFocus (Sortie 11 Leg 1, DD7)
+// ---------------------------------------------------------------------------
+
+const fview = (focus, extra = {}) => ({
+  webContents: { id: 1, isDestroyed: () => false, isFocused: () => focus, ...extra }
+});
+const fmgr = (focus, extra) => ({ isVisible: () => false, getView: () => fview(focus, extra) });
+const kf = (r) => buildWindowCensus([r], r)[0].keyboardFocus;
+
+test('window-census: keyboardFocus reports each of the five values', () => {
+  const r = rec({ id: 1 });
+  assert.equal(kf(r), null);
+  r.chromeView = fview(true);
+  assert.equal(kf(r), 'chrome');
+  r.chromeView = fview(false);
+  r.tabViews.set(5, { view: fview(true) });
+  assert.equal(kf(r), 'tab');
+  r.tabViews.clear();
+  r.sheet = fmgr(true);
+  assert.equal(kf(r), 'sheet');
+  r.sheet = fmgr(false);
+  r.findOverlay = fmgr(true);
+  assert.equal(kf(r), 'find');
+  r.findOverlay = fmgr(false);
+  r.savePrompt = fmgr(true);
+  assert.equal(kf(r), 'save-prompt');
+});
+
+test('window-census: keyboardFocus precedence is chrome > tab > sheet > find > save-prompt', () => {
+  const r = rec({ id: 1, sheet: fmgr(true), findOverlay: fmgr(true), savePrompt: fmgr(true) });
+  r.tabViews.set(5, { view: fview(true) });
+  r.chromeView = fview(true);
+  assert.equal(kf(r), 'chrome');
+  r.chromeView = fview(false);
+  assert.equal(kf(r), 'tab');
+  r.tabViews.clear();
+  assert.equal(kf(r), 'sheet');
+  r.sheet = fmgr(false);
+  assert.equal(kf(r), 'find');
+  r.findOverlay = fmgr(false);
+  assert.equal(kf(r), 'save-prompt');
+});
+
+test('window-census: a focused guest that is NOT the active tab still reports tab', () => {
+  const r = rec({ id: 1, activeTabWcId: 5 });
+  r.tabViews.set(5, { view: fview(false) });
+  r.tabViews.set(6, { view: fview(true) });
+  assert.equal(kf(r), 'tab');
+});
+
+test('window-census: keyboardFocus skips missing / dead / throwing views and never throws', () => {
+  const deadViews = [
+    null,
+    {},
+    { webContents: null },
+    fview(true, { isDestroyed: () => true }),
+    fview(true, {
+      isDestroyed: () => {
+        throw new Error('x');
+      }
+    }),
+    fview(true, { isFocused: undefined }),
+    fview(true, {
+      isFocused: () => {
+        throw new Error('x');
+      }
+    })
+  ];
+  for (const v of deadViews) {
+    const r = rec({ id: 1 });
+    r.chromeView = v ?? { webContents: null };
+    r.tabViews.set(1, { view: v });
+    r.sheet = { getView: () => v };
+    r.findOverlay = { getView: () => v };
+    r.savePrompt = { getView: () => v };
+    assert.equal(kf(r), null);
+  }
+  // a savePrompt whose getView throws (the census reads it through no other helper)
+  const r = rec({
+    id: 1,
+    savePrompt: {
+      getView: () => {
+        throw new Error('x');
+      }
+    }
+  });
+  assert.equal(kf(r), null);
+  r.sheet = null;
+  r.findOverlay = undefined;
+  r.savePrompt = {};
+  r.tabViews = undefined;
+  assert.equal(kf(r), null);
+  r.tabViews = { values: () => [{ view: fview(true) }] }; // not a Map
+  assert.equal(kf(r), null);
+  r.chromeView = undefined;
+  assert.equal(kf(r), null);
+});
+
+test('window-census: keyboardFocus is always present on window rows, absent on popup entries, adds no wcId', () => {
+  const a = rec({ id: 1 });
+  const rows = buildWindowCensus([a], a, [{ popupWcId: 7, openerWindowId: 1, url: 'u', title: 't' }]);
+  assert.equal('keyboardFocus' in rows[0], true);
+  assert.equal('keyboardFocus' in rows[1], false);
+  assert.deepEqual(
+    Object.keys(rows[0])
+      .filter((k) => /wcid/i.test(k))
+      .sort(),
+    ['activeTabWcId', 'chromeWcId']
+  );
+});
+
+test('window-census: keyboardFocus is read at call time (zero state)', () => {
+  let on = false;
+  const r = rec({ id: 1 });
+  r.chromeView = { webContents: { id: 10, isFocused: () => on } };
+  assert.equal(kf(r), null);
+  on = true;
+  assert.equal(kf(r), 'chrome');
 });

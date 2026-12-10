@@ -51,8 +51,23 @@ for (const [label, src] of [
     assert.match(src, /ipcRenderer\.send\('guest-tab-boundary',\s*\{\s*direction\s*\}\)/);
   });
 
-  test(`${label}: ignores auto-repeat presses`, () => {
-    assert.match(src, /event\.repeat/);
+  // Sortie 11 DD4: a held Tab at the edge is swallowed (preventDefault) WITHOUT a second handoff,
+  // so native Tab cannot run past the boundary. The repeat return sits after preventDefault and
+  // before the send; the early-return line no longer carries event.repeat.
+  test(`${label}: a repeat at the boundary is prevented, then returns before the send`, () => {
+    assert.doesNotMatch(src, /event\.altKey \|\| event\.repeat/);
+    assert.match(
+      src,
+      /nativePreventDefault\.call\(event\);\s*(?:\/\/[^\n]*\n\s*)*if \(event\.repeat\) return;\s*ipcRenderer\.send\('guest-tab-boundary'/
+    );
+  });
+
+  test(`${label}: tab-focus-edge listener type-checks the edge and focuses with a captured native inside a try`, () => {
+    assert.match(src, /const nativeFocus = HTMLElement\.prototype\.focus;/);
+    assert.match(src, /ipcRenderer\.on\('tab-focus-edge',/);
+    assert.match(src, /edge !== 'first' && edge !== 'last'\) return;/);
+    assert.match(src, /try \{\s*const seq = tabSequence\(document\);[\s\S]{0,200}?nativeFocus\.call\(/);
+    assert.match(src, /\{ tabBoundary, tabSequence \} = require\('\.\.\/shared\/tab-boundary'\)/);
   });
 
   test(`${label}: ignores modified Tab (ctrl/meta/alt)`, () => {

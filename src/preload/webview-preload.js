@@ -24,7 +24,7 @@ const {
 const { planCaptures, sendPlannedCapture } = require('./vault-capture-plan');
 const { createGestureDetachWatch } = require('./vault-gesture-detach-watch');
 const { createBookmarkDropListeners } = require('./guest-bookmark-drop');
-const { tabBoundary } = require('../shared/tab-boundary');
+const { tabBoundary, tabSequence } = require('../shared/tab-boundary');
 const { FP_KINDS } = require('../shared/privacy-fp');
 
 // The isolated-world id the entry-tracker's observer is installed into (Mission
@@ -87,17 +87,35 @@ for (const name of ['setAppBadge', 'clearAppBadge']) {
 // ---------------------------------------------------------------------------
 const nativeAddEventListener = window.addEventListener.bind(window);
 const nativePreventDefault = Event.prototype.preventDefault;
+const nativeFocus = HTMLElement.prototype.focus;
 nativeAddEventListener(
   'keydown',
   (event) => {
-    if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+    if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey) return;
     const direction = event.shiftKey ? 'backward' : 'forward';
     if (!tabBoundary(document, direction).atBoundary) return;
     nativePreventDefault.call(event);
+    // A held Tab is swallowed at the edge without a second handoff (sortie 11 DD4).
+    if (event.repeat) return;
     ipcRenderer.send('guest-tab-boundary', { direction });
   },
   true
 );
+
+// Sortie 11 DD4: main asks the guest to take its own first / last tabbable (chrome -> page Tab,
+// and the HTML-fullscreen wrap). Inbound main->guest message: the payload is type-checked, the
+// focus uses the captured native, and a throw (SVG <a href>, detached node) stays inside.
+ipcRenderer.on('tab-focus-edge', (_e, payload) => {
+  const edge = payload && payload.edge;
+  if (edge !== 'first' && edge !== 'last') return;
+  try {
+    const seq = tabSequence(document);
+    if (seq.length === 0) return;
+    nativeFocus.call(edge === 'first' ? seq[0] : seq[seq.length - 1]);
+  } catch {
+    // nothing to focus
+  }
+});
 
 function absUrl(src) {
   if (!src) return null;

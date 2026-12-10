@@ -306,7 +306,7 @@ contextBridge.exposeInMainWorld('goldfinch', {
   // resolves the sender window's OWN active tab (tab-focus-guest, register-
   // tab-ipc.js). Resolves true/false so the caller knows whether OS focus
   // actually moved (there was an active tab to grant it to).
-  focusActiveGuest: () => ipcRenderer.invoke('tab-focus-guest'),
+  focusActiveGuest: (edge) => ipcRenderer.invoke('tab-focus-guest', edge),
   tabSetActive: (wcId, bounds) => ipcRenderer.send('tab-set-active', { wcId, bounds }),
   tabSetBounds: (wcId, bounds) => ipcRenderer.send('tab-set-bounds', { wcId, bounds }),
   tabFind: (payload) => ipcRenderer.send('tab-find', payload),

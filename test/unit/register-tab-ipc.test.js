@@ -429,6 +429,65 @@ test("tab-focus-guest: focuses the sender window's active tab guest", async () =
   assert.equal(view.webContents.id, 101);
 });
 
+// Sortie 11 DD4: the optional edge argument. Only the exact strings 'first' / 'last' ask the guest to
+// focus its own edge element (`tab-focus-edge`); anything else is F6's plain focus.
+for (const edge of ['first', 'last']) {
+  test(`tab-focus-guest: edge '${edge}' focuses the guest then sends tab-focus-edge to it`, async () => {
+    const h = setup();
+    const record = h.makeRecord(1);
+    h.addTab(record, 101);
+    record.activeTabWcId = 101;
+    const ok = await h.ipcMain.invoke('tab-focus-guest', record.chromeView.webContents, edge);
+    assert.equal(ok, true);
+    assert.deepEqual(
+      h.log.filter((e) => e[0] === 'focus-wc' || (e[0] === 'send' && e[2] === 'tab-focus-edge')),
+      [
+        ['focus-wc', 101],
+        ['send', 101, 'tab-focus-edge', { edge }]
+      ]
+    );
+  });
+}
+
+for (const [label, arg] of [
+  ['an array', ['first']],
+  ['an object', { edge: 'first' }],
+  ['a number', 1],
+  ['an unknown string', 'middle'],
+  ['nothing', undefined]
+]) {
+  test(`tab-focus-guest: ${label} as the edge is a plain focus, no tab-focus-edge`, async () => {
+    const h = setup();
+    const record = h.makeRecord(1);
+    h.addTab(record, 101);
+    record.activeTabWcId = 101;
+    const ok = await h.ipcMain.invoke('tab-focus-guest', record.chromeView.webContents, arg);
+    assert.equal(ok, true);
+    assert.deepEqual(
+      h.log.filter((e) => e[0] === 'focus-wc'),
+      [['focus-wc', 101]]
+    );
+    assert.deepEqual(
+      h.log.filter((e) => e[0] === 'send' && e[2] === 'tab-focus-edge'),
+      []
+    );
+  });
+}
+
+test('tab-focus-guest: a taken-over active tab refuses an edge request and sends nothing', async () => {
+  const h = setup();
+  const record = h.makeRecord(1);
+  h.addTab(record, 101);
+  record.tabViews.get(101).loadFailure = { code: -105, name: 'ERR_X', url: 'https://example.test/a' };
+  record.activeTabWcId = 101;
+  const ok = await h.ipcMain.invoke('tab-focus-guest', record.chromeView.webContents, 'first');
+  assert.equal(ok, false);
+  assert.deepEqual(
+    h.log.filter((e) => e[0] === 'focus-wc' || e[0] === 'send'),
+    []
+  );
+});
+
 test('tab-focus-guest: no active tab on the sender window refuses (no focus call)', async () => {
   const h = setup();
   const record = h.makeRecord(1);

@@ -1311,7 +1311,7 @@ function registerTabIpc(deps) {
   // refuses (returns false) rather than throwing.
   gate.chrome.handle(
     'tab-focus-guest',
-    (event) => {
+    (event, edge) => {
       const rec = gate.requireChrome(event);
       if (!rec) return false;
       // Mission 20 Flight 1 (DD1/AC7), widened Flight 3 Leg 2 (DD1): a taken-over active tab (a
@@ -1319,7 +1319,15 @@ function registerTabIpc(deps) {
       // its entry is taken over; the chrome moves focus into the panel instead (its own
       // responsibility, DD6). Sortie 06 Leg 3 (R5): the predicate is the shared focusActiveGuest
       // (it applies guestTakenOver(entry)), also used by the save prompt's Shift+F6 / refocus.
-      return focusActiveGuest(rec);
+      if (!focusActiveGuest(rec)) return false;
+      // Sortie 11 DD4: an optional edge ('first' | 'last', type checked before comparing) asks
+      // the guest to focus its own first / last element; any other value is the plain F6 focus.
+      if (typeof edge === 'string' && (edge === 'first' || edge === 'last')) {
+        const guest = rec.tabViews.get(rec.activeTabWcId)?.view?.webContents;
+        const message = { edge };
+        if (guest && !guest.isDestroyed()) guest.send('tab-focus-edge', message);
+      }
+      return true;
     },
     { value: false }
   );

@@ -66,7 +66,9 @@ function harness() {
     window,
     document: {
       addEventListener: (name, fn) => {
-        listeners[name] = fn;
+        // A second listener for the same event (sortie 11's Tab cycle) is kept under `<name>#2`.
+        if (listeners[name]) listeners[`${name}#2`] = fn;
+        else listeners[name] = fn;
       },
       querySelectorAll: () => [chromeFakeButton1, chromeFakeButton2],
       // M17 F1 L2 (DD9): the backward-boundary walk now runs through the
@@ -397,4 +399,173 @@ test('onTabBoundary backward: skips a visibility:hidden control that still has n
   h.forwarded.tabBoundaryFn({ direction: 'forward' });
   assert.deepEqual(h.calls, ['focus', 'select']);
   void controller;
+});
+
+// ---------------------------------------------------------------------------
+// Sortie 11 Leg 2 (DD3/DD4): the Tab cycle's chrome keydown and the boundary-push targets,
+// driven through the real listeners with a fake chrome document (zones: pre | #webviews | post).
+// ---------------------------------------------------------------------------
+
+function cycleHarness({ withPost = false } = {}) {
+  const h = harness();
+  const mk = (id, zone, pos) => ({
+    id,
+    zone,
+    pos,
+    style: {},
+    hasAttribute: () => false,
+    getAttribute: () => null,
+    getClientRects: () => [{}],
+    focus: () => h.calls.push(`focus-${id}`),
+    select: () => h.calls.push(`select-${id}`)
+  });
+  const lastPre = mk('last-pre', 'pre', 2);
+  const inPanel = mk('panel-ctl', 'in', 3);
+  const panel = mk('side-1', 'post', 4);
+  const first = mk('first', 'pre', 1);
+  const seq = withPost ? [first, lastPre, inPanel, panel] : [first, lastPre, inPanel];
+  h.deps.document.querySelectorAll = () => seq;
+  h.deps.document.activeElement = lastPre;
+  h.deps.els.webviews = {
+    contains: (el) => el.zone === 'in',
+    compareDocumentPosition: (el) => (el.pos < 2.5 ? 2 : 4)
+  };
+  h.deps.els.tabs = { contains: () => false };
+  h.deps.els.address = { focus: () => h.calls.push('focus-address'), select: () => h.calls.push('select-address') };
+  h.deps.els.lightbox = { classList: { contains: () => true } };
+  h.deps.activeTab = () => h.state.active;
+  return { h, first, lastPre, inPanel, panel };
+}
+
+function tabEvent(extra = {}) {
+  const e = {
+    key: 'Tab',
+    shiftKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    repeat: false,
+    isComposing: false,
+    defaultPrevented: false,
+    prevented: 0,
+    preventDefault() {
+      this.prevented++;
+    },
+    ...extra
+  };
+  return e;
+}
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test('Tab cycle: forward from the last control before the page prevents default and enters the page at its first element', async () => {
+  const { h } = cycleHarness();
+  const edges = [];
+  h.deps.window.goldfinch.focusActiveGuest = (edge) => {
+    edges.push(edge);
+    return Promise.resolve(true);
+  };
+  await create(h);
+  const e = tabEvent();
+  h.listeners['keydown#2'](e);
+  await settle();
+  assert.equal(e.prevented, 1);
+  assert.deepEqual(edges, ['first']);
+  assert.deepEqual(h.calls, []);
+});
+
+test('Tab cycle: a refused entry (false) focuses the fallback, and so does a rejected promise', async () => {
+  for (const outcome of [() => Promise.resolve(false), () => Promise.reject(new Error('gone'))]) {
+    const { h } = cycleHarness();
+    h.deps.window.goldfinch.focusActiveGuest = outcome;
+    await create(h);
+    h.listeners['keydown#2'](tabEvent());
+    await settle();
+    assert.deepEqual(h.calls, ['focus-panel-ctl']);
+  }
+});
+
+test('Tab cycle: Ctrl+Tab, a defaultPrevented / composing keydown and an open lightbox are not intercepted', async () => {
+  const cases = [{ ctrlKey: true }, { defaultPrevented: true }, { isComposing: true }];
+  for (const extra of cases) {
+    const { h } = cycleHarness();
+    await create(h);
+    const e = tabEvent(extra);
+    h.listeners['keydown#2'](e);
+    await settle();
+    assert.equal(e.prevented, 0, JSON.stringify(extra));
+    assert.deepEqual(h.calls, []);
+  }
+  const { h } = cycleHarness();
+  h.deps.els.lightbox = { classList: { contains: () => false } };
+  await create(h);
+  const e = tabEvent();
+  h.listeners['keydown#2'](e);
+  assert.equal(e.prevented, 0);
+});
+
+test('Tab cycle: a held Tab at an edge is swallowed without acting', async () => {
+  const { h } = cycleHarness();
+  await create(h);
+  const e = tabEvent({ repeat: true });
+  h.listeners['keydown#2'](e);
+  await settle();
+  assert.equal(e.prevented, 1);
+  assert.deepEqual(h.calls, []);
+});
+
+test('Tab cycle: no page slot (load failure, crash, welcome, hung with the notice showing) never asks main for the guest', async () => {
+  const states = [
+    { loadFailure: { code: 1 } },
+    { crash: { reason: 'crashed' } },
+    { wcId: null },
+    { hung: true, hangDismissed: false }
+  ];
+  for (const extra of states) {
+    const { h } = cycleHarness();
+    h.state.active = { ...h.tab, ...extra };
+    let asked = 0;
+    h.deps.window.goldfinch.focusActiveGuest = () => {
+      asked++;
+      return Promise.resolve(true);
+    };
+    await create(h);
+    const e = tabEvent();
+    h.listeners['keydown#2'](e);
+    await settle();
+    assert.equal(asked, 0, JSON.stringify(extra));
+    assert.equal(e.prevented, 0, "forward from last-pre with the panel in order is Chromium's own move");
+  }
+});
+
+test('Tab cycle: a hung tab whose notice was dismissed (Wait) is a page slot again', async () => {
+  const { h } = cycleHarness();
+  h.state.active = { ...h.tab, hung: true, hangDismissed: true };
+  const edges = [];
+  h.deps.window.goldfinch.focusActiveGuest = (edge) => {
+    edges.push(edge);
+    return Promise.resolve(true);
+  };
+  await create(h);
+  h.listeners['keydown#2'](tabEvent());
+  await settle();
+  assert.deepEqual(edges, ['first']);
+});
+
+test('Tab boundary push: forward goes to the first control of an open side panel, else #address (selected)', async () => {
+  const withPanel = cycleHarness({ withPost: true });
+  await create(withPanel.h);
+  withPanel.h.forwarded.tabBoundaryFn({ direction: 'forward' });
+  assert.deepEqual(withPanel.h.calls, ['focus-side-1']);
+  const bare = cycleHarness();
+  await create(bare.h);
+  bare.h.forwarded.tabBoundaryFn({ direction: 'forward' });
+  assert.deepEqual(bare.h.calls, ['focus-address', 'select-address']);
+});
+
+test('Tab boundary push: backward goes to the last control before the page, not a panel control', async () => {
+  const { h } = cycleHarness({ withPost: true });
+  await create(h);
+  h.forwarded.tabBoundaryFn({ direction: 'backward' });
+  assert.deepEqual(h.calls, ['focus-last-pre']);
 });

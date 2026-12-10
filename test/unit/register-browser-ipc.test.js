@@ -36,7 +36,10 @@ function makeHarness(options = {}) {
     send: (...args) => events.push(['guest-send', ...args]),
     print: () => events.push(['print'])
   };
-  const chrome = { send: (...args) => events.push(['chrome-send', ...args]) };
+  const chrome = {
+    focus: () => events.push(['chrome-focus']),
+    send: (...args) => events.push(['chrome-send', ...args])
+  };
   // Vault fill-icon native-menu delegate capture (I8): the owning window + recorded calls.
   const iconMenuWin = {
     id: 17,
@@ -135,8 +138,9 @@ function makeHarness(options = {}) {
     },
     chromeForTab: (wcId) => {
       chromeForTabCalls.push(wcId);
-      return chrome;
+      return options.noChrome ? null : chrome;
     },
+    isHtmlFullscreen: options.isHtmlFullscreen,
     getTabContents: (id) => (id === 5 ? wc : null),
     applyZoom: (_wc, action) => events.push(['zoom', action]),
     isInternalContents: (target) => target.session.__goldfinchInternal === true,
@@ -307,14 +311,14 @@ test('guest-tab-boundary: forwards a valid direction, wcId derived from event.se
   const h = makeHarness();
   assert.equal(h.listeners.has('guest-tab-boundary'), true);
   h.listeners.get('guest-tab-boundary')(guestEvent(5), { direction: 'forward' });
-  assert.deepEqual(h.events, [['chrome-send', 'tab-boundary', { direction: 'forward' }]]);
+  assert.deepEqual(h.events, [['chrome-focus'], ['chrome-send', 'tab-boundary', { direction: 'forward' }]]);
   assert.deepEqual(h.chromeForTabCalls, [5]);
 });
 
 test('guest-tab-boundary: backward direction forwards too', () => {
   const h = makeHarness();
   h.listeners.get('guest-tab-boundary')(guestEvent(5), { direction: 'backward' });
-  assert.deepEqual(h.events, [['chrome-send', 'tab-boundary', { direction: 'backward' }]]);
+  assert.deepEqual(h.events, [['chrome-focus'], ['chrome-send', 'tab-boundary', { direction: 'backward' }]]);
 });
 
 test('guest-tab-boundary: a renderer-supplied wcId in the payload is ignored — only event.sender.id is used', () => {
@@ -328,6 +332,39 @@ test('guest-tab-boundary: an unrecognized direction is dropped — no forward, c
   h.listeners.get('guest-tab-boundary')(guestEvent(5), { direction: 'sideways' });
   assert.deepEqual(h.events, []);
   assert.deepEqual(h.chromeForTabCalls, []);
+});
+
+test('guest-tab-boundary: a window with no chrome throws nothing and sends nothing', () => {
+  const h = makeHarness({ noChrome: true });
+  assert.doesNotThrow(() => h.listeners.get('guest-tab-boundary')(guestEvent(5), { direction: 'forward' }));
+  assert.deepEqual(h.events, []);
+});
+
+// Sortie 11 DD2: in HTML fullscreen the boundary wraps inside the page; the chrome is untouched.
+for (const [direction, edge] of [
+  ['forward', 'first'],
+  ['backward', 'last']
+]) {
+  test(`guest-tab-boundary: in HTML fullscreen ${direction} sends tab-focus-edge '${edge}' to the guest only`, () => {
+    const h = makeHarness({ isHtmlFullscreen: (wcId) => wcId === 5 });
+    const sent = [];
+    const event = guestEvent(5);
+    event.sender.send = (...args) => sent.push(args);
+    h.listeners.get('guest-tab-boundary')(event, { direction });
+    assert.deepEqual(sent, [['tab-focus-edge', { edge }]]);
+    assert.deepEqual(h.events, []);
+    assert.deepEqual(h.chromeForTabCalls, []);
+  });
+}
+
+test('guest-tab-boundary: a throwing fullscreen dep is treated as not fullscreen (focus-then-send path)', () => {
+  const h = makeHarness({
+    isHtmlFullscreen: () => {
+      throw new Error('boom');
+    }
+  });
+  h.listeners.get('guest-tab-boundary')(guestEvent(5), { direction: 'forward' });
+  assert.deepEqual(h.events, [['chrome-focus'], ['chrome-send', 'tab-boundary', { direction: 'forward' }]]);
 });
 
 test('guest-tab-boundary: a missing/malformed payload is dropped, not thrown', () => {
@@ -1212,7 +1249,7 @@ test('guest-tab-boundary: the ACTIVE tab (web or internal) forwards; a backgroun
   h.listeners.get('guest-tab-boundary')(guestEvent(99), { direction: 'forward' });
   assert.deepEqual(
     h.events,
-    [['chrome-send', 'tab-boundary', { direction: 'forward' }]],
+    [['chrome-focus'], ['chrome-send', 'tab-boundary', { direction: 'forward' }]],
     'exactly the active tab forwarded'
   );
 });
