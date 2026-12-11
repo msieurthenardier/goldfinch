@@ -69,7 +69,8 @@ test("register-tab-ipc.js: tab-focus-guest's body references guestTakenOver (the
   const end = registerTabIpcSrc.indexOf('});', start);
   const body = registerTabIpcSrc.slice(start, end);
   // Sortie 06 Leg 3 (R5): the handler delegates to the shared predicate, which owns the refusal.
-  assert.match(body, /return focusActiveGuest\(rec\);/);
+  // Sortie 11 DD4: the result of focusActiveGuest(rec) gates the optional edge send (a refusal returns false first).
+  assert.match(body, /if \(!focusActiveGuest\(rec\)\) return false;/);
   const shared = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', 'focus-active-guest.js'), 'utf8');
   assert.match(shared, /guestTakenOver\(entry\)/);
 });

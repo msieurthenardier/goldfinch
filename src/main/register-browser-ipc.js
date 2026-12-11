@@ -42,6 +42,8 @@ function registerBrowserIpc({
   gate,
   webContents,
   chromeForTab,
+  /** @type {(wcId: number) => boolean} */
+  isHtmlFullscreen = (_wcId) => false,
   getTabContents,
   applyZoom,
   isInternalContents,
@@ -269,7 +271,23 @@ function registerBrowserIpc({
     const direction = payload && payload.direction;
     if (direction !== 'forward' && direction !== 'backward') return;
     const wcId = event.sender.id;
-    chromeForTab(wcId)?.send('tab-boundary', { direction });
+    // Sortie 11 DD2: during HTML fullscreen the guest covers the window and the chrome is not
+    // visible, so the boundary wraps inside the page instead of handing the keyboard to it.
+    let fullscreen;
+    try {
+      fullscreen = isHtmlFullscreen(wcId) === true;
+    } catch {
+      fullscreen = false;
+    }
+    if (fullscreen) {
+      event.sender.send('tab-focus-edge', { edge: direction === 'forward' ? 'first' : 'last' });
+      return;
+    }
+    // Sortie 11 DD1: focus-then-send (the handleCrossView order in guest-wiring.js) - the chrome
+    // view must hold the keyboard before the chrome-side handler moves its DOM focus.
+    const chrome = chromeForTab(wcId);
+    chrome?.focus();
+    chrome?.send('tab-boundary', { direction });
   });
 
   // Vault fill-icon CONTEXT menu (M12 F5 HAT batch 1, I8; admission Mission 23 Flight 1, leg

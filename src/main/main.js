@@ -1455,6 +1455,7 @@ const { rerollSeed } = registerBrowserIpc({
   gate,
   webContents,
   chromeForTab,
+  isHtmlFullscreen: (wcId) => htmlFullscreen.isFullscreen(wcId),
   getTabContents,
   applyZoom,
   isInternalContents,

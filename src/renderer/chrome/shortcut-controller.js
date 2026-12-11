@@ -1,4 +1,5 @@
 import { tabSequence } from '../../shared/tab-boundary.js';
+import { planTab, boundaryTarget } from '../../shared/tab-cycle.js';
 
 /** @param {any} deps */
 export function createShortcutController(deps) {
@@ -276,18 +277,68 @@ export function createShortcutController(deps) {
     if (typeof action === 'string') dispatchChromeAction(action);
   });
 
-  // Guest tab-boundary signal (M17 F1 L1, DD2/DD4): forward Tab on the guest's
-  // last tabbable → focus #address; Shift+Tab on the guest's first → focus the
-  // chrome's own last visible tabbable. Cloned from the onChromeShortcutAction
-  // subscription above — the generic onXxx bridge pattern.
-  window.goldfinch.onTabBoundary(({ direction }) => {
-    if (direction === 'forward') {
-      els.address.focus();
-      els.address.select();
-    } else if (direction === 'backward') {
-      const last = chromeLastVisibleTabbable();
-      if (last) last.focus();
+  // Tab / Shift+Tab between the chrome and the page (sortie 11, DD3). The pure planner
+  // (src/shared/tab-cycle.js) decides; this listener only gathers inputs and acts. The page is
+  // a slot only while the active tab has a live guest the chrome may hand to: a viewless
+  // welcome tab, a load-failure / crash panel and a SHOWING hang notice (the hang-notice
+  // controller's own `hung && !hangDismissed` test; after Wait the operator has chosen the
+  // page) have none. Not folded into keydownToAction (its parity with sheet-accelerator.js
+  // must not move); the lightbox keeps its own trap.
+  function pageSlot() {
+    const tab = activeTab();
+    return !!(tab && tab.wcId != null && !tab.loadFailure && !tab.crash && !(tab.hung && !tab.hangDismissed));
+  }
+
+  /** @param {any} el */
+  function focusAndSelect(el) {
+    if (!el) return;
+    el.focus();
+    if (el === els.address) el.select();
+  }
+
+  document.addEventListener('keydown', async (e) => {
+    if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.defaultPrevented || e.isComposing) return;
+    if (!els.lightbox.classList.contains('hidden')) return;
+    const plan = planTab({
+      seq: tabSequence(document),
+      webviews: els.webviews,
+      tabs: els.tabs,
+      address: els.address,
+      active: document.activeElement,
+      backward: e.shiftKey,
+      pageSlot: pageSlot()
+    });
+    if (!plan) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if ('focus' in plan) {
+      focusAndSelect(plan.focus);
+      return;
     }
+    let entered;
+    try {
+      entered = (await window.goldfinch.focusActiveGuest(plan.page)) === true;
+    } catch {
+      entered = false;
+    }
+    if (!entered) focusAndSelect(plan.fallback);
+  });
+
+  // Guest tab-boundary signal (M17 F1 L1, DD2/DD4; sortie 11 DD3): forward Tab on the guest's
+  // last tabbable -> the first control of an open side panel (it follows the page), else
+  // #address; Shift+Tab on the guest's first -> the last chrome control before the page.
+  // Cloned from the onChromeShortcutAction subscription above - the generic onXxx bridge pattern.
+  window.goldfinch.onTabBoundary(({ direction }) => {
+    if (direction !== 'forward' && direction !== 'backward') return;
+    const backward = direction === 'backward';
+    const target = boundaryTarget({
+      seq: tabSequence(document),
+      webviews: els.webviews,
+      address: els.address,
+      backward
+    });
+    focusAndSelect(target || (backward ? chromeLastVisibleTabbable() : els.address));
   });
 
   return { dispatchChromeAction };

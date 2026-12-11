@@ -64,15 +64,22 @@
         <span id="downloads-indicator-badge" class="tb-badge hidden" aria-hidden="true"></span>
       </button>
       <div id="window-controls">
-        <button id="win-min" class="icon-btn win-ctrl" title="Minimize" aria-label="Minimize"></button>
+        <button id="win-min" tabindex="-1" class="icon-btn win-ctrl" title="Minimize" aria-label="Minimize"></button>
         <button
           id="win-max"
+          tabindex="-1"
           class="icon-btn win-ctrl"
           title="Maximize"
           aria-label="Maximize"
           data-state="normal"
         ></button>
-        <button id="win-close" class="icon-btn win-ctrl win-close" title="Close" aria-label="Close"></button>
+        <button
+          id="win-close"
+          tabindex="-1"
+          class="icon-btn win-ctrl win-close"
+          title="Close"
+          aria-label="Close"
+        ></button>
       </div>
     </div>
     <!-- All popup menus (kebab / container / site-info / page-context) and the
