@@ -1,6 +1,6 @@
 # Sortie: Chrome-like Tab between the toolbar and the page
 
-**Status**: landed
+**Status**: completed
 
 ## Charter
 
