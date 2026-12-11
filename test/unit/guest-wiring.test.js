@@ -2728,3 +2728,55 @@ test('automation-input: a jar injection and an admin injection overlapping in on
   wc.emit('destroyed');
   assert.equal(c.counts.isJarInjecting(94), false, 'forget on destroyed clears the tab');
 });
+
+// HAT step 8 fix 1 (sortie 11 leg `hat-and-alignment`): a takeover hides the guest and the keyboard
+// goes with it; main gives it to the chrome view (focus-then-cycle needs real OS focus).
+function reclaimRecord(h, wcId, entry, { chromeFocused = false } = {}) {
+  const record = makeFailureRecord(h, wcId, entry);
+  record.win = { id: 1, isDestroyed: () => false, isFocused: () => true };
+  record.chromeView = {
+    webContents: {
+      isDestroyed: () => false,
+      isFocused: () => chromeFocused,
+      focus: () => h.calls.push('reclaim-focus')
+    }
+  };
+  return record;
+}
+
+test('HAT 8 fix 1: did-fail-load, a crash and a late guest focus each hand the keyboard to the chrome', () => {
+  for (const trigger of ['fail', 'crash', 'late-focus']) {
+    const h = setup();
+    const wc = new FakeContents(70);
+    const view = { webContents: wc };
+    const entry = { view, active: true, loadFailure: null, lastRequestedUrl: 'http://x.invalid/' };
+    reclaimRecord(h, 70, entry);
+    h.wiring.wireTabViewEvents(view, 70, 'persist:jar-a');
+    if (trigger === 'fail') wc.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', 'http://x.invalid/', true);
+    if (trigger === 'crash') wc.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 2 });
+    if (trigger === 'late-focus') {
+      entry.loadFailure = { code: -105 };
+      wc.emit('focus');
+    }
+    assert.deepEqual(
+      h.calls.filter((c) => c === 'reclaim-focus'),
+      ['reclaim-focus'],
+      trigger
+    );
+  }
+});
+
+test('HAT 8 fix 1: a background tab failing, or a guest that is not taken over, never moves focus', () => {
+  const h = setup();
+  const wc = new FakeContents(71);
+  const view = { webContents: wc };
+  const entry = { view, active: false, loadFailure: null, lastRequestedUrl: 'http://x.invalid/' };
+  const record = reclaimRecord(h, 71, entry);
+  record.activeTabWcId = 99;
+  h.wiring.wireTabViewEvents(view, 71, 'persist:jar-a');
+  wc.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', 'http://x.invalid/', true);
+  record.activeTabWcId = 71;
+  entry.loadFailure = null;
+  wc.emit('focus');
+  assert.equal(h.calls.includes('reclaim-focus'), false);
+});

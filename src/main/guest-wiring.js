@@ -26,6 +26,7 @@ const { isOperatorInput } = require('./automation/injected-input');
 // established main-side CJS-of-ESM pattern (`settings-store.js:24` et al.).
 const { shouldRecordLoadFailure, isChromeErrorUrl, classifyCertError } = require('../shared/load-failure');
 const { effectiveUrl } = require('./tab-entry-url');
+const { reclaimChromeFocus } = require('./reclaim-chrome-focus');
 // Leg `prompts-and-bounds`: what the chrome is SHOWN carries no user:pass@; navigation keeps the real URL.
 const { addressForChrome, failureForChrome, crashForChrome, capTitle } = require('../shared/display-url');
 // Mission 20 Flight 2 Leg 2 (DD6/DD7): the security-state enum + pure
@@ -725,6 +726,8 @@ function createGuestWiring(deps) {
           applyGuestVisibility(entry);
           owner.findOverlay?.hide();
         }
+        // HAT step 8 fix 1: the hide above takes the window's keyboard with the guest; give it to the chrome.
+        reclaimChromeFocus(owner, wcId, 'did-fail-load');
         // Mission 20 Flight 2 Leg 1 (#216, DD12): the F1 did-fail-load/did-finish-load
         // `wc.isFocused()` reasserts that used to live here are REMOVED — the leg-1
         // diagnostic run on the live rig found the steal to be a few-ms-after-
@@ -750,6 +753,14 @@ function createGuestWiring(deps) {
         // its own did-navigate — this never needs to be un-set elsewhere).
         entry.security = SECURITY_STATES.NONE;
         sendToChrome('tab-security', { wcId, security: SECURITY_STATES.NONE });
+      })
+    );
+    // HAT step 8 fix 1: a taken-over guest must never keep the keyboard. A late focus on it (the error
+    // document's commit) hands the keyboard to the chrome; a no-op for anything not taken over.
+    wc.on(
+      'focus',
+      guard(() => {
+        reclaimChromeFocus(registry.getWindowForGuest(wcId), wcId, 'guest-focus');
       })
     );
     // Mission 20 Flight 3 Leg 2 (DD1/DD2): a dead guest renderer. `clean-exit`
@@ -794,6 +805,7 @@ function createGuestWiring(deps) {
         if (owner.activeTabWcId === wcId) {
           owner.findOverlay?.hide();
         }
+        reclaimChromeFocus(owner, wcId, 'crash');
         entry.security = SECURITY_STATES.NONE;
         sendToChrome('tab-crash', { wcId, crash: crashForChrome(entry.crash) });
         if (wasHung) sendToChrome('tab-hung', { wcId, hung: false });
@@ -844,6 +856,9 @@ function createGuestWiring(deps) {
         // `chrome-error:` document's own eventual commit, so either way the
         // "chrome-initiated navigation in flight" window has closed.
         if (entry) entry.chromeNavPending = false;
+        // HAT step 8 fix 1: the error document's own commit can hand the (hidden) guest the keyboard
+        // after did-fail-load already took the tab over; reclaim is a no-op unless it is taken over.
+        reclaimChromeFocus(registry.getWindowForGuest(wcId), wcId, 'did-navigate');
         const url = entry ? effectiveUrl(entry) : wc.getURL();
         // Mission 21 Flight 1 Leg 5 (DD3f/DD4): SETTLE, navigation-commit half.
         // Held gesture-time reads (if any) for this tab are released HERE — never

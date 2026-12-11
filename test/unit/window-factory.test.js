@@ -793,3 +793,19 @@ test("Leg 3: two windows - window A's prompt keys act on A's record only", () =>
   assert.equal(guestA.focused, true);
   assert.equal(recB.tabViews.get(903).view.webContents.focused, false);
 });
+
+test('HAT 8 fix 2: a sheet hide hands the keyboard to the chrome when the active guest is taken over and nothing holds it', () => {
+  const h = createHarness();
+  const rec = h.factory.createWindow();
+  const guest = new h.FakeWebContentsView({});
+  const wcId = guest.webContents.id;
+  rec.tabViews.set(wcId, { view: guest, trusted: false, loadFailure: { code: -123 } });
+  rec.activeTabWcId = wcId;
+  rec.win.isFocused = () => true;
+  h.log.length = 0;
+
+  h.managerDeps.sheet.onVisibilityChanged(true);
+  assert.equal(h.log.includes(`focus-wc:${rec.chromeView.webContents.id}`), false, 'showing the sheet moves nothing');
+  h.managerDeps.sheet.onVisibilityChanged(false);
+  assert.ok(h.log.includes(`focus-wc:${rec.chromeView.webContents.id}`), 'hiding it reclaims for the chrome');
+});

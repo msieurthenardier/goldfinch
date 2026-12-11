@@ -240,4 +240,4 @@ function buildWindowCensus(records, lastFocusedRecord, popupEntries) {
   return out;
 }
 
-module.exports = { buildWindowCensus };
+module.exports = { buildWindowCensus, keyboardFocusOf };

@@ -1,6 +1,6 @@
 # Sortie: Chrome-like Tab between the toolbar and the page
 
-**Status**: in-flight
+**Status**: landed
 
 ## Charter
 
@@ -15,10 +15,10 @@ The operator found that Tab will not cross between the chrome and the page (2026
 The operator verified in Google Chrome that Tab carries from the toolbar into the page and does not land on the window controls.
 
 ### Success Criteria
-- [ ] Tab past the page's last focusable element puts the keyboard in the address bar (typing lands there); Shift+Tab before the page's first puts it on the chrome's last control before the page — confirmed by a person with a real keyboard.
-- [ ] Tab past the chrome's last control before the page puts the keyboard on the page's first focusable element; Shift+Tab before the chrome's first control puts it on the page's last focusable element — confirmed by a person with a real keyboard.
-- [ ] Tab never lands on Minimize, Maximize or Close; all three still work with the mouse.
-- [ ] No case leaves focus stranded — a load-failure or crash panel, a welcome tab, an internal `goldfinch://` page, a page with nothing focusable — and `tests/behavior/chrome-guest-keyboard-nav.md` is re-authored to the new contract and passes, including a row a person checks for real keyboard focus.
+- [x] Tab past the page's last focusable element puts the keyboard in the address bar (typing lands there); Shift+Tab before the page's first puts it on the chrome's last control before the page — confirmed by a person with a real keyboard.
+- [x] Tab past the chrome's last control before the page puts the keyboard on the page's first focusable element; Shift+Tab before the chrome's first control puts it on the page's last focusable element — confirmed by a person with a real keyboard.
+- [x] Tab never lands on Minimize, Maximize or Close; all three still work with the mouse.
+- [x] No case leaves focus stranded — a load-failure or crash panel, a welcome tab, an internal `goldfinch://` page, a page with nothing focusable — and `tests/behavior/chrome-guest-keyboard-nav.md` is re-authored to the new contract and passes, including a row a person checks for real keyboard focus.
 
 ### Constraints
 - F6, Shift+F6, Ctrl+L and Enter-in-the-address-bar-focuses-the-page behave exactly as today.
@@ -136,7 +136,7 @@ Leg 1 builds the instrument and proves the defect with it: measure `isFocused()`
 - [x] Red reading of the defect via `keyboardFocus` on the unfixed build
 - [x] Planner + wiring + fixes landed, unit tests green, gates green on the staged tree
 - [x] Re-authored `chrome-guest-keyboard-nav` passes (run 2026-12-10-21-06-53: 25/25 driven checkpoints; row 25(b) is the HAT walk)
-- [ ] HAT walk accepted
+- [x] HAT walk accepted
 
 ### Adaptation Criteria
 
@@ -156,17 +156,17 @@ Leg 1 builds the instrument and proves the defect with it: measure `isFocused()`
 
 - [x] `keyboard-focus-census` — measure the DD7 premise, add `keyboardFocus` to the window census (+ `WindowCensusRow` typedef, tool description, docs), unit tests (the row `deepEqual`s in `window-census.test.js` gain the key), and record the red reading of the page→chrome defect on the live build.
 - [x] `tab-cycle` — DD1–DD6: boundary focus-then-send and fullscreen wrap, `tab-cycle.js` planner and its chrome wiring (refusal fallback, hung, tab-strip normalisation, repeat), `tab-focus-guest` edge + `tab-focus-edge` in both preloads, window controls out of the order; unit tests (incl. an array and an object sent as the edge through the real gate → plain focus, no edge send); the ordering probe; CLAUDE.md; re-author and run `chrome-guest-keyboard-nav`. Existing pins this leg changes on purpose, named so none is "fixed" blind: `guest-visibility-invariant.test.js` (`return focusActiveGuest(rec);` in `tab-focus-guest`), `load-failure-surface-contract.test.js` (argument-less `focusActiveGuest()` fallback — stays valid for F6), `register-browser-ipc.test.js` (`chromeForTab` fake gains `focus`; fullscreen dep), `guest-tab-boundary-preload-pin.test.js` / `preload-channel-literals.test.js` (repeat branch, new listener), `seam-contract.test.js` (`renderer.js` must stay byte-identical — no budget headroom).
-- [ ] `hat-and-alignment` — guided hands-on walk with a real keyboard (DD8): both directions, side panel open, welcome/load-failure tab, internal page, fullscreen, window controls, F6/Shift+F6/Ctrl+L regressions.
+- [x] `hat-and-alignment` — guided hands-on walk with a real keyboard (DD8): both directions, side panel open, welcome/load-failure tab, internal page, fullscreen, window controls, F6/Shift+F6/Ctrl+L regressions.
 
 ---
 
 ## Post-Flight
 
 ### Completion Checklist
-- [ ] All legs completed
+- [x] All legs completed
 - [ ] Code merged
-- [ ] Tests passing
-- [ ] Documentation updated (CLAUDE.md, `docs/mcp-automation.md`, `mcp-tools.js` description)
+- [x] Tests passing
+- [x] Documentation updated (CLAUDE.md, `docs/mcp-automation.md`, `mcp-tools.js` description)
 
 ### Verification
 `npm test`, `npm run typecheck`, `npm run lint`, `npm run format:check` on the staged tree; `/mission-control:behavior-test chrome-guest-keyboard-nav` passes on the re-authored spec with `keyboardFocus` reads at every crossing; the operator's hands-on walk (Leg 3) confirms charter criteria 1–3 by typed text landing where expected.

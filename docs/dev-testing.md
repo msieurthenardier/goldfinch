@@ -287,6 +287,20 @@ under automation*.
 lock` (or `deferred=key-surfacing`) when a power event reaches an unlocked vault. `suspend` cannot be
 raised on WSL; Linux has no screen-lock event.
 
+### `GOLDFINCH_FOCUS_TRACE`
+
+Opt-in trace of the main-side keyboard reclaim (`src/main/reclaim-chrome-focus.js`, sortie 11 leg
+`hat-and-alignment`). OFF by default; dev diagnostics only.
+
+```bash
+GOLDFINCH_FOCUS_TRACE=1 npm run dev:automation
+```
+
+Prints ONE stderr line per decision on a taken-over (load-failed or crashed) active tab:
+`[focus-reclaim] trigger=<did-fail-load|crash|did-navigate|guest-focus|sheet-hidden> decision=<reclaimed|refused> reason=<was-nobody|was-tab|held-by-chrome|held-by-sheet|held-by-find|held-by-save-prompt|window-not-focused|chrome-gone|error>`.
+Silent for a tab that is not the active tab or not taken over. Never a URL, title or page content. Use it
+with a real keyboard: a failed typed navigation whose Tab does nothing prints which trigger fired and why.
+
 ### `GOLDFINCH_REVEAL_GATE_TRACE`
 
 Opt-in trace of the reveal gate's decisions (`src/main/reveal-gate.js`, Mission 23 Flight 2, leg

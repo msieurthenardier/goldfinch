@@ -6,6 +6,7 @@ const { guestTakenOver } = require('../shared/load-failure');
 // Sortie 06 Leg 3: the prompt view's trusted key decision + the shared guest-focus predicate.
 const { savePromptKeyAction } = require('./save-prompt-keys');
 const { focusActiveGuest } = require('./focus-active-guest');
+const { reclaimChromeFocus } = require('./reclaim-chrome-focus');
 const { dismissesPickerContexts } = require('./vault/picker-dismissal');
 const { handleRevealInputEvent } = require('./reveal-gate');
 
@@ -376,7 +377,11 @@ function createWindowFactory(deps) {
       },
       // Sortie 06 Leg 1 (AC16): the corner save prompt's `sheet` timer-pause input. Read via
       // `record.savePrompt` at CALL time (the prompt is constructed just below).
-      onVisibilityChanged: (visible) => record.savePrompt?.setSheetVisible(visible)
+      onVisibilityChanged: (visible) => {
+        record.savePrompt?.setSheetVisible(visible);
+        // HAT step 8 fix 2: a sheet hide can leave the keyboard nowhere while the active guest is taken over.
+        if (!visible && record.activeTabWcId != null) reclaimChromeFocus(record, record.activeTabWcId, 'sheet-hidden');
+      }
     });
 
     const tearoffOverlay = createTearoffOverlayManager({
