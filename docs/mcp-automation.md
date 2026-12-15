@@ -315,7 +315,7 @@ empty token (`Authorization: Bearer ` with nothing after it) is treated as no ke
   else stands in for the flag. A settings call cannot write either hash (`internal-settings-set`
   refuses `automationKeyHashes` and `automationAdminKeyHash` for every caller, admin included —
   mint and revoke write through the store directly). A key-hash map entry named like a reserved
-  identity — `admin`, `global`, `internal`, `default`, `burner`, `burner-*` (one predicate,
+  identity — `admin`, `global`, `internal`, `burner`, `burner-*` (one predicate,
   `src/shared/reserved-ids.js`) — is never an identity: `validateKey` skips it, `mintJarKey`
   refuses it, the store's `set` rejects it, and `load` drops it per entry (other jars' keys
   survive) and persists the repair once. A hash planted in the stored settings document therefore

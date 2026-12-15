@@ -20,12 +20,13 @@
 const GLOBAL_ID = 'global';
 
 /**
- * The reserved identity names: ids no jar may hold and no automation key may be
- * stored under. `burner` / `burner-*` are renderer-only, `admin` is the admin
- * tier's identity, `internal` is the internal-page jar, `default` the legacy
- * default, and `global` the manager-wide vault. ONE predicate — jars.js (jar ids),
- * the settings store (strip + validator), `validateKey`, `mintJarKey` and the
- * chrome's key state all call it, so they cannot drift apart.
+ * The reserved JAR ids: ids no new jar may take. `burner` / `burner-*` are
+ * renderer-only, `admin` is the admin tier's identity, `internal` is the
+ * internal-page jar, `default` the legacy default jar (a real jar that pre-v2
+ * profiles seed, which jars.js admits as an existing record but never as a new
+ * id), and `global` the manager-wide vault. jars.js calls this for jar ids;
+ * `isReservedKeyName` builds on it for the key map but deliberately lets
+ * `default` through (squawk 0240).
  * @param {unknown} id
  * @returns {boolean}
  */
@@ -42,15 +43,18 @@ function isReservedId(id) {
 }
 
 /**
- * A name that may NOT be an automation key-map entry: every reserved identity,
- * plus the two names that are not an ordinary own entry on a plain object
- * (`hashes['__proto__'] = …` sets the prototype). Stricter than `isReservedId`
- * on purpose — a jar id may legitimately never be either, but this predicate
- * guards a map, not a jar list.
+ * A name that may NOT be an automation key-map entry: every reserved identity
+ * EXCEPT `default`, plus the two names that are not an ordinary own entry on a
+ * plain object (`hashes['__proto__'] = …` sets the prototype). `default` is the id
+ * of a real legacy jar and has no privileged meaning as an automation identity, so
+ * it may hold a key; `mintJarKey`'s `jars.list()` check refuses a key when the
+ * profile has no such jar. The settings store (strip + validator), `validateKey`,
+ * `mintJarKey` and the chrome's key state all call this, so they cannot drift.
  * @param {unknown} name
  * @returns {boolean}
  */
 function isReservedKeyName(name) {
+  if (name === 'default') return false;
   return isReservedId(name) || name === '__proto__' || name === 'constructor';
 }
 

@@ -61,6 +61,11 @@ test('isReservedKeyName — reserved ids plus the non-own-entry names', () => {
   assert.equal(isReservedKeyName('personal'), false);
 });
 
+test('`default` is a reserved jar id but NOT a reserved key name (squawk 0240)', () => {
+  assert.equal(isReservedId('default'), true);
+  assert.equal(isReservedKeyName('default'), false);
+});
+
 test('drift guard — every id isReservedId rejects is remapped by jars.validateContainers', () => {
   for (const id of ['burner', 'burner-1', 'admin', 'internal', 'default', 'global']) {
     const [out] = jars.validateContainers([
