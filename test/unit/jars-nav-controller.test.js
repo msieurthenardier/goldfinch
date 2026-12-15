@@ -62,6 +62,16 @@ class El {
   removeAttribute(name) {
     this.attributes.delete(name);
   }
+  addEventListener(type, fn) {
+    (this.listeners ??= new Map()).set(type, fn);
+  }
+  removeEventListener(type) {
+    this.listeners?.delete(type);
+  }
+  closest(sel) {
+    for (let node = this; node; node = node.parentNode) if (node.tagName === sel.toUpperCase()) return node;
+    return null;
+  }
 }
 
 class Observer {
@@ -138,4 +148,142 @@ test('scroll observer is stable for an unchanged section set and activates histo
   assert.equal(h.navEl.firstChild.children[0].attributes.get('aria-current'), 'true');
   nav.destroy();
   assert.equal(Observer.instances[0].disconnected, true);
+});
+
+// A nav jump: scroll-passed sections must not lazy-load until the scroll settles.
+async function jumpFixture() {
+  const h = harness();
+  const timers = [];
+  const listeners = new Map();
+  const win = {
+    addEventListener: (type, fn) => listeners.set(type, fn),
+    removeEventListener: (type) => listeners.delete(type),
+    setTimeout: (fn) => timers.push(fn) && timers.length,
+    clearTimeout: (id) => {
+      timers[id - 1] = null;
+    },
+    getComputedStyle: () => ({ scrollMarginTop: '24px' }),
+    location: { hash: '' }
+  };
+  h.deps.window = win;
+  const nav = await create(h);
+  const loaded = [];
+  const rows = ['a', 'b', 'c'].map((id) => ({ id, name: id, color: '#111111', isDefault: false }));
+  const roots = {};
+  for (const id of ['a', 'b', 'c']) {
+    const root = new El('section');
+    root.id = 'jar-' + id;
+    root.top = 500;
+    root.getBoundingClientRect = () => ({ top: root.top });
+    root.scrolled = 0;
+    root.scrollIntoView = () => {
+      root.scrolled++;
+    };
+    roots[id] = root;
+    h.sections.set(id, { root, historyPanel: { onExpanded: () => loaded.push(id) } });
+  }
+  h.document.getElementById = (id) => roots[id.slice(4)];
+  nav.render(rows);
+  nav.observeSectionsIfChanged(rows);
+  const obs = Observer.instances[0];
+  const click = (id) => {
+    const a = h.navEl.children[['a', 'b', 'c'].indexOf(id)].children[0];
+    h.navEl.listeners.get('click')({ target: a, defaultPrevented: false });
+  };
+  const see = (id, isIntersecting = true) => obs.callback([{ target: roots[id], isIntersecting }]);
+  return { nav, loaded, roots, click, see, timers, listeners, win };
+}
+
+test('a nav jump does not load sections it scrolls past, only the target', async () => {
+  const f = await jumpFixture();
+  f.click('c');
+  f.see('a');
+  f.see('b');
+  f.see('c');
+  assert.deepEqual(f.loaded, ['c']);
+});
+
+test('scroll end loads deferred sections that are in view, and not those scrolled out', async () => {
+  const f = await jumpFixture();
+  f.click('c');
+  f.see('a');
+  f.see('b');
+  f.see('c');
+  f.see('a', false);
+  f.roots.c.top = 24;
+  f.listeners.get('scrollend')();
+  assert.deepEqual(f.loaded, ['c', 'b']);
+  assert.equal(f.roots.c.scrolled, 0);
+  // ordinary scrolling afterwards lazy-loads as before
+  f.see('a');
+  assert.deepEqual(f.loaded, ['c', 'b', 'a']);
+});
+
+test('a target still off its scroll margin at settle is corrected once', async () => {
+  const f = await jumpFixture();
+  f.click('c');
+  f.listeners.get('scrollend')();
+  f.listeners.get('scrollend')();
+  assert.equal(f.roots.c.scrolled, 1);
+});
+
+test('ordinary scrolling with no jump lazy-loads every intersecting section', async () => {
+  const f = await jumpFixture();
+  f.see('a');
+  f.see('b');
+  assert.deepEqual(f.loaded, ['a', 'b']);
+});
+
+test('the timeout fallback releases the suppression when scrollend never arrives', async () => {
+  const f = await jumpFixture();
+  f.click('c');
+  f.see('a');
+  assert.deepEqual(f.loaded, []);
+  f.timers[0]();
+  assert.deepEqual(f.loaded, ['a']);
+  f.see('b');
+  assert.deepEqual(f.loaded, ['a', 'b']);
+});
+
+test('a second nav click to a section the first jump deferred loads it', async () => {
+  const f = await jumpFixture();
+  f.click('c');
+  f.see('a');
+  f.see('b');
+  f.click('b');
+  // b is the new target: loaded at once; a stays deferred, still in view
+  assert.deepEqual(f.loaded, ['b']);
+  f.listeners.get('scrollend')();
+  assert.deepEqual(f.loaded, ['b', 'a']);
+});
+
+test('a #jar-* hashchange starts a jump', async () => {
+  const f = await jumpFixture();
+  f.win.location.hash = '#jar-c';
+  f.listeners.get('hashchange')();
+  f.see('a');
+  f.see('c');
+  assert.deepEqual(f.loaded, ['c']);
+  f.listeners.get('scrollend')();
+  assert.deepEqual(f.loaded, ['c', 'a']);
+  assert.equal(f.roots.c.scrolled, 1);
+});
+
+test('a hashchange to something else starts no jump', async () => {
+  const f = await jumpFixture();
+  f.win.location.hash = '#elsewhere';
+  f.listeners.get('hashchange')();
+  f.see('a');
+  assert.deepEqual(f.loaded, ['a']);
+});
+
+test('destroy mid-jump clears the timer and listeners and loads nothing later', async () => {
+  const f = await jumpFixture();
+  f.click('c');
+  f.see('a');
+  f.nav.destroy();
+  assert.equal(f.timers[0], null);
+  assert.equal(f.listeners.has('scrollend'), false);
+  assert.equal(f.listeners.has('hashchange'), false);
+  assert.equal(f.loaded.length, 0);
 });

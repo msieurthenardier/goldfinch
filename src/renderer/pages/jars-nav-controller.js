@@ -5,6 +5,7 @@
  *   Node: any,
  *   navEl: HTMLElement,
  *   IntersectionObserver: any,
+ *   window?: any,
  *   isSafeColor: (color: string) => boolean,
  *   fallbackColor: string,
  *   getSectionRefs: (rowId: string) => any,
@@ -14,6 +15,13 @@
 export function createJarsNav(deps) {
   const { document, Node, navEl, IntersectionObserver, isSafeColor, fallbackColor, getSectionRefs, sectionSetKey } =
     deps;
+  const win = deps.window;
+  /** A nav jump that has not settled: scroll-passed sections must not grow under it. */
+  const JUMP_FALLBACK_MS = 1500;
+  /** @type {{ targetId: string, deferred: Set<string>, timer: any }|null} */
+  let jump = null;
+  /** @type {Set<string>} */
+  let visible = new Set();
 
   /** @type {Map<string, any>} */
   const navMap = new Map();
@@ -100,6 +108,48 @@ export function createJarsNav(deps) {
     }
   }
 
+  function loadHistory(sectionElementId) {
+    getSectionRefs(sectionElementId.slice('jar-'.length))?.historyPanel?.onExpanded();
+  }
+
+  function settleJump() {
+    if (!jump) return;
+    const { targetId, deferred, timer } = jump;
+    jump = null;
+    if (timer != null) win?.clearTimeout?.(timer);
+    // Load what is in view now (the sections the scroll merely passed are not).
+    for (const id of deferred) if (visible.has(id)) loadHistory(id);
+    const target = document.getElementById?.(targetId) ?? getSectionRefs(targetId.slice('jar-'.length))?.root;
+    if (!target?.getBoundingClientRect) return;
+    const margin = parseFloat(win?.getComputedStyle?.(target)?.scrollMarginTop) || 0;
+    if (Math.abs(target.getBoundingClientRect().top - margin) > 2) {
+      target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+    }
+  }
+
+  function beginJump(targetId) {
+    if (!win || jump?.targetId === targetId) return;
+    if (jump?.timer != null) win.clearTimeout?.(jump.timer);
+    // A replaced jump keeps what it deferred: those sections are still in view and get no new observer callback.
+    const deferred = jump?.deferred ?? new Set();
+    jump = { targetId, deferred, timer: win.setTimeout(settleJump, JUMP_FALLBACK_MS) };
+    // The new target loads at once, as it does when the jump starts fresh.
+    if (deferred.delete(targetId)) loadHistory(targetId);
+  }
+
+  function onNavClick(event) {
+    const anchor = event?.target?.closest?.('a');
+    if (!anchor || event.defaultPrevented) return;
+    for (const [id, entry] of navMap) if (entry.a === anchor) return beginJump('jar-' + id);
+  }
+  navEl.addEventListener?.('click', onNavClick);
+  const onHashChange = () => {
+    const id = String(win.location?.hash ?? '').slice(1);
+    if (id.startsWith('jar-') && navMap.has(id.slice('jar-'.length))) beginJump(id);
+  };
+  win?.addEventListener?.('scrollend', settleJump);
+  win?.addEventListener?.('hashchange', onHashChange);
+
   function observeSectionsIfChanged(rows) {
     const key = sectionSetKey(rows);
     if (key === lastSectionsKey) return;
@@ -112,14 +162,14 @@ export function createJarsNav(deps) {
       return;
     }
 
-    const visible = new Set();
+    visible = new Set();
     scrollObserver = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting) {
             visible.add(entry.target.id);
-            const rowId = entry.target.id.slice('jar-'.length);
-            getSectionRefs(rowId)?.historyPanel?.onExpanded();
+            if (jump && entry.target.id !== jump.targetId) jump.deferred.add(entry.target.id);
+            else loadHistory(entry.target.id);
           } else {
             visible.delete(entry.target.id);
           }
@@ -137,6 +187,11 @@ export function createJarsNav(deps) {
   }
 
   function destroy() {
+    if (jump?.timer != null) win?.clearTimeout?.(jump.timer);
+    jump = null;
+    navEl.removeEventListener?.('click', onNavClick);
+    win?.removeEventListener?.('scrollend', settleJump);
+    win?.removeEventListener?.('hashchange', onHashChange);
     if (scrollObserver) scrollObserver.disconnect();
     scrollObserver = null;
   }
