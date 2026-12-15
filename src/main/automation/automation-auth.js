@@ -96,7 +96,7 @@ function validateKey(presentedKey, ctx) {
     }
 
     // Jar keys. Iterate the map's OWN keys; an entry under a reserved identity
-    // name (`admin`, `global`, `internal`, `default`, `burner*`) or `__proto__` /
+    // name (`admin`, `global`, `internal`, `burner*`) or `__proto__` /
     // `constructor` is never an identity, so a jar key never resolves to 'admin'.
     const keyHashes = c.keyHashes;
     if (keyHashes !== null && typeof keyHashes === 'object' && !Array.isArray(keyHashes)) {

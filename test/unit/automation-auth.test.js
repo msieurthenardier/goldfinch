@@ -157,7 +157,7 @@ test('validateKey — never throws on malformed ctx', () => {
 // authenticates as that identity (or any).
 // ---------------------------------------------------------------------------
 
-for (const name of ['admin', 'global', 'internal', 'default', 'burner', 'burner-9']) {
+for (const name of ['admin', 'global', 'internal', 'burner', 'burner-9']) {
   test(`validateKey — a key whose hash is stored under "${name}" resolves to null`, () => {
     const key = generateKey();
     const ctx = { keyHashes: { [name]: hashKey(key) }, adminEnabled: false, adminKeyHash: '' };

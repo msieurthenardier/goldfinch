@@ -1900,11 +1900,11 @@ test('write-during-load synchrony: settings.load() can run mid-boot with app-db 
 
 // ---------------------------------------------------------------------------
 // Reserved key-map entries (Mission 23 F2, leg admin-key-name): an entry named
-// `admin` / `global` / `internal` / `default` / `burner*` is never an identity. The
+// `admin` / `global` / `internal` / `burner*` is never an identity. The
 // store drops it PER ENTRY on load (persisting the repair once) and rejects it on set.
 // ---------------------------------------------------------------------------
 
-const RESERVED_NAMES = ['admin', 'global', 'internal', 'default', 'burner', 'burner-7'];
+const RESERVED_NAMES = ['admin', 'global', 'internal', 'burner', 'burner-7'];
 
 // Count writes to the settings document row by wrapping the document store the
 // settings store opens.
@@ -1983,6 +1983,27 @@ for (const name of RESERVED_NAMES) {
     }
   });
 }
+
+test('automationKeyHashes — a stored "default" entry survives load, set accepts it, validateKey resolves it (squawk 0240)', () => {
+  const { validateKey, hashKey } = require('../../src/main/automation/automation-auth');
+  const dir = makeTempDir();
+  appDb.open(dir);
+  try {
+    seedHashRow(dir, { default: hashKey('k-default'), work: HEX_A });
+    withWriteCount((writes) => {
+      const store = freshStore();
+      const loaded = store.load(dir).automationKeyHashes;
+      assert.deepEqual(Object.keys(loaded).sort(), ['default', 'work']);
+      assert.equal(writes(), 0, 'nothing stripped, nothing written');
+      assert.equal(validateKey('k-default', { keyHashes: loaded }), 'default');
+      store.set('automationKeyHashes', { ...loaded, default: HEX_B });
+      assert.equal(store.get('automationKeyHashes').default, HEX_B);
+    });
+  } finally {
+    appDb.close();
+    removeTempDir(dir);
+  }
+});
 
 test('automationKeyHashes — a reserved entry beside a non-hex value still rejects the whole map', () => {
   const dir = makeTempDir();

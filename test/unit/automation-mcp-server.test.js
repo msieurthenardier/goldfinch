@@ -2123,7 +2123,7 @@ test('per-identity cap of 1: the new session replaces the old through the single
 // key is generated or anything is written. Revoke still cleans a stale entry.
 // ---------------------------------------------------------------------------
 
-for (const name of ['admin', 'global', 'internal', 'default', 'burner', 'burner-3', '__proto__', 'constructor']) {
+for (const name of ['admin', 'global', 'internal', 'burner', 'burner-3', '__proto__', 'constructor']) {
   test(`mint — "${name}" is refused with and without a jars accessor, nothing written`, () => {
     const settings = memSettings();
     const jars = { list: () => [{ id: name }, { id: 'personal' }] };
@@ -2136,6 +2136,15 @@ for (const name of ['admin', 'global', 'internal', 'default', 'burner', 'burner-
     assert.equal(settings.get('automationKeyHashes'), undefined, 'no hash stored on a refused mint');
   });
 }
+
+test('mint — the legacy "default" jar may hold a key when it exists, and is refused when it does not (squawk 0240)', () => {
+  const settings = memSettings();
+  const key = mintJarKey('default', settings, { list: () => [{ id: 'default' }, { id: 'personal' }] });
+  assert.equal(validateKey(key, { keyHashes: settings.get('automationKeyHashes') }), 'default');
+  const bare = memSettings();
+  assert.throws(() => mintJarKey('default', bare, { list: () => [{ id: 'personal' }] }), /not a known jar/);
+  assert.equal(bare.get('automationKeyHashes'), undefined);
+});
 
 test('revokeJarKey — still removes a stale reserved entry (the cleanup path)', () => {
   const settings = memSettings();

@@ -1418,7 +1418,7 @@ function mintJarKey(jarId, settings, jars) {
   if (typeof jarId !== 'string' || jarId === '') {
     throw new TypeError('mintJarKey: jarId must be a non-empty string');
   }
-  // Reserved identities (admin, global, internal, default, burner*) and the
+  // Reserved identities (admin, global, internal, burner*) and the
   // non-own-entry names (__proto__, constructor) are never mint targets — with or
   // without a jars accessor, before a key is generated or anything is written.
   if (isReservedKeyName(jarId)) {
