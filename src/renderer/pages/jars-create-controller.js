@@ -15,7 +15,8 @@ export function createJarsCreatePanel(deps) {
     getUi,
     setUi,
     getSectionRefs,
-    requestRender
+    requestRender,
+    jumpToElement
   } = deps;
   const FALLBACK_COLOR = '#9aa0ac';
   const createPanelEl = document.createElement('div');
@@ -212,7 +213,10 @@ export function createJarsCreatePanel(deps) {
 
     // On open, the name input receives focus and the panel is scrolled into
     // view (leg spec AC).
-    nameInput.focus();
+    // Focus must not scroll on its own: the scroll below runs as a nav-style jump so the history
+    // sections it passes do not lazy-load and push the panel down (squawk 0242).
+    nameInput.focus({ preventScroll: true });
+    jumpToElement?.(createPanelEl, { block: 'nearest' });
     createPanelEl.scrollIntoView({ block: 'nearest' });
   }
 

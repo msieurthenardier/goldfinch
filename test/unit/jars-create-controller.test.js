@@ -26,6 +26,7 @@ test('create panel stays anchored before Burner and preserves focused draft DOM 
   };
   let ui = { mode: 'create', rowId: null, action: null, draft: { name: 'Draft', color: '#111111' } };
   let controller;
+  const jumps = [];
   const rows = [
     { id: 'work', isBurner: false },
     { id: '__burner__', isBurner: true }
@@ -46,7 +47,8 @@ test('create panel stays anchored before Burner and preserves focused draft DOM 
       ui = next;
     },
     getSectionRefs: (id) => (id === '__burner__' ? { root: burnerRoot } : { root: persistentRoot }),
-    requestRender: () => controller.render(rows)
+    requestRender: () => controller.render(rows),
+    jumpToElement: (...args) => jumps.push(args)
   });
 
   controller.render(rows);
@@ -54,6 +56,11 @@ test('create panel stays anchored before Burner and preserves focused draft DOM 
   const form = controller.element.firstChild;
   const input = form.firstChild.firstChild;
   assert.equal(document.activeElement, input);
+  assert.deepEqual(input.focusOptions, { preventScroll: true });
+  assert.equal(jumps.length, 1);
+  assert.equal(jumps[0][0], controller.element);
+  assert.deepEqual(jumps[0][1], { block: 'nearest' });
+  assert.deepEqual(controller.element.scrolledWith, { block: 'nearest' });
   input.value = 'Draft with caret';
   input.selectionStart = 7;
   controller.render([{ ...rows[0], name: 'Unrelated broadcast' }, rows[1]]);
