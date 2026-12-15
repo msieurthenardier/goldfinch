@@ -287,3 +287,180 @@ test('destroy mid-jump clears the timer and listeners and loads nothing later', 
   assert.equal(f.listeners.has('hashchange'), false);
   assert.equal(f.loaded.length, 0);
 });
+
+// Squawk 0242: the create panel's open-scroll is a jump whose target is an element, not a section.
+test('a create-panel jump defers passed-over sections and corrects with block nearest', async () => {
+  const f = await jumpFixture();
+  const panel = new El('div');
+  panel.id = 'jars-create-panel';
+  panel.rect = { top: 2000, bottom: 2200 };
+  panel.getBoundingClientRect = () => panel.rect;
+  panel.calls = [];
+  panel.scrollIntoView = (o) => panel.calls.push(o);
+  f.win.innerHeight = 800;
+  f.nav.jumpToElement(panel, { block: 'nearest' });
+  f.see('a');
+  f.see('b');
+  assert.deepEqual(f.loaded, []);
+  f.listeners.get('scrollend')();
+  assert.deepEqual(f.loaded, ['a', 'b']);
+  assert.deepEqual(panel.calls, [{ block: 'nearest', behavior: 'instant' }]);
+  f.listeners.get('scrollend')();
+  assert.equal(panel.calls.length, 1);
+});
+
+test('a create-panel jump already in view is not corrected', async () => {
+  const f = await jumpFixture();
+  const panel = new El('div');
+  panel.id = 'jars-create-panel';
+  panel.getBoundingClientRect = () => ({ top: 300, bottom: 500 });
+  panel.calls = [];
+  panel.scrollIntoView = (o) => panel.calls.push(o);
+  f.win.innerHeight = 800;
+  f.nav.jumpToElement(panel);
+  f.listeners.get('scrollend')();
+  assert.equal(panel.calls.length, 0);
+});
+
+test('a nav click replaces a create-panel jump and keeps what it deferred', async () => {
+  const f = await jumpFixture();
+  const panel = new El('div');
+  panel.id = 'jars-create-panel';
+  panel.getBoundingClientRect = () => ({ top: 2000, bottom: 2200 });
+  panel.calls = [];
+  panel.scrollIntoView = (o) => panel.calls.push(o);
+  f.nav.jumpToElement(panel);
+  f.see('a');
+  f.see('b');
+  f.click('b');
+  assert.deepEqual(f.loaded, ['b']);
+  f.listeners.get('scrollend')();
+  assert.deepEqual(f.loaded, ['b', 'a']);
+  assert.equal(panel.calls.length, 0);
+});
+
+// Squawk 0242 review: the element-jump correction loop.
+async function recheckFixture() {
+  const f = await jumpFixture();
+  const added = [];
+  const removed = [];
+  const handlers = new Map();
+  const baseAdd = f.win.addEventListener;
+  const baseRemove = f.win.removeEventListener;
+  f.win.addEventListener = (type, fn, opts) => {
+    baseAdd(type, fn);
+    if (type !== 'scrollend' && type !== 'hashchange') {
+      added.push([type, opts]);
+      handlers.set(type, fn);
+    }
+  };
+  f.win.removeEventListener = (type, fn) => {
+    baseRemove(type);
+    if (handlers.get(type) === fn) {
+      removed.push(type);
+      handlers.delete(type);
+    }
+  };
+  // jumpFixture's nav was built before the override; rebuild the window hooks by re-listening on demand.
+  f.win.innerHeight = 800;
+  const panel = new El('div');
+  panel.id = 'jars-create-panel';
+  panel.getBoundingClientRect = () => ({ top: 2000, bottom: 2200 });
+  panel.calls = [];
+  panel.scrollIntoView = (o) => panel.calls.push(o);
+  /** Start the jump and run settle (scrollend). */
+  const settle = () => {
+    f.nav.jumpToElement(panel);
+    f.listeners.get('scrollend')();
+  };
+  const live = () => f.timers.filter(Boolean).length;
+  return { ...f, panel, added, removed, handlers, settle, live };
+}
+
+test('the create-panel correction re-checks while out of view and stops after 4', async () => {
+  const f = await recheckFixture();
+  f.settle();
+  assert.equal(f.panel.calls.length, 1);
+  assert.equal(f.added.length, 4);
+  assert.ok(f.added.every(([, o]) => o.passive === true));
+  for (let i = 0; i < 3; i++) {
+    const pending = f.timers.filter(Boolean).pop();
+    f.timers[f.timers.indexOf(pending)] = null;
+    pending();
+  }
+  assert.equal(f.panel.calls.length, 4);
+  // The fourth run ends the loop: no further timer, listeners gone.
+  assert.equal(f.live(), 0);
+  assert.equal(f.handlers.size, 0);
+});
+
+test('the re-check does not re-scroll once the panel is in view', async () => {
+  const f = await recheckFixture();
+  f.settle();
+  f.panel.getBoundingClientRect = () => ({ top: 100, bottom: 300 });
+  const pending = f.timers.filter(Boolean).pop();
+  pending();
+  assert.equal(f.panel.calls.length, 1);
+});
+
+test('a new jump cancels the pending re-check and its listeners', async () => {
+  const f = await recheckFixture();
+  f.settle();
+  assert.equal(f.handlers.size, 4);
+  f.click('b');
+  assert.equal(f.handlers.size, 0);
+});
+
+test('destroy cancels the pending re-check and leaves no listeners', async () => {
+  const f = await recheckFixture();
+  f.settle();
+  const before = f.timers.length;
+  f.nav.destroy();
+  assert.equal(f.handlers.size, 0);
+  assert.equal(f.timers[before - 1], null);
+});
+
+for (const [type, ev] of [
+  ['wheel', {}],
+  ['touchstart', {}],
+  ['keydown', { key: 'PageDown', target: new El('body') }]
+]) {
+  test(`${type} input cancels the re-check and removes the listeners`, async () => {
+    const f = await recheckFixture();
+    f.settle();
+    const last = f.timers.length;
+    f.handlers.get(type)({ type, ...ev });
+    assert.equal(f.timers[last - 1], null);
+    assert.equal(f.handlers.size, 0);
+    assert.deepEqual([...f.removed].sort(), ['keydown', 'pointerdown', 'touchstart', 'wheel']);
+    assert.equal(f.panel.calls.length, 1);
+  });
+}
+
+test('typing in an input and a press inside the panel do not cancel the re-check', async () => {
+  const f = await recheckFixture();
+  f.settle();
+  const input = new El('input');
+  f.panel.appendChild(input);
+  f.handlers.get('keydown')({ type: 'keydown', key: 'a', target: input });
+  f.handlers.get('keydown')({ type: 'keydown', key: 'PageDown', target: input });
+  f.handlers.get('pointerdown')({ type: 'pointerdown', target: input });
+  assert.equal(f.handlers.size, 4);
+  f.handlers.get('pointerdown')({ type: 'pointerdown', target: new El('div') });
+  assert.equal(f.handlers.size, 0);
+});
+
+test('a second jump to the same element keeps what the first deferred', async () => {
+  const f = await jumpFixture();
+  const panel = new El('div');
+  panel.id = 'jars-create-panel';
+  panel.getBoundingClientRect = () => ({ top: 300, bottom: 500 });
+  panel.scrollIntoView = () => {};
+  f.win.innerHeight = 800;
+  f.nav.jumpToElement(panel);
+  f.see('a');
+  f.nav.jumpToElement(panel);
+  assert.deepEqual(f.loaded, []);
+  f.listeners.get('scrollend')();
+  assert.deepEqual(f.loaded, ['a']);
+});

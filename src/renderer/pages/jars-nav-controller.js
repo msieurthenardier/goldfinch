@@ -18,7 +18,29 @@ export function createJarsNav(deps) {
   const win = deps.window;
   /** A nav jump that has not settled: scroll-passed sections must not grow under it. */
   const JUMP_FALLBACK_MS = 1500;
-  /** @type {{ targetId: string, deferred: Set<string>, timer: any }|null} */
+  /** Element-target jumps (create panel): follow-up corrections while loaded history rows arrive. */
+  const ELEMENT_RECHECKS = 4;
+  const ELEMENT_RECHECK_MS = 300;
+  /** @type {any} */
+  let recheckTimer = null;
+  /** Input that means the user has taken over scrolling: the correction loop stops at once. */
+  const TAKEOVER_EVENTS = ['wheel', 'touchstart', 'keydown', 'pointerdown'];
+  let takeoverListening = false;
+  const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ', 'Spacebar']);
+  /** @type {any} */
+  let takeoverElement = null;
+  const isEditable = (t) => {
+    const tag = String(t?.tagName ?? '').toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable === true;
+  };
+  /** Only scroll-away intent cancels: a press inside the target, or typing in a field, does not. */
+  const onTakeover = (event) => {
+    const type = event?.type;
+    if (type === 'pointerdown' && takeoverElement?.contains?.(event.target)) return;
+    if (type === 'keydown' && (!SCROLL_KEYS.has(event.key) || isEditable(event.target))) return;
+    cancelRecheck();
+  };
+  /** @type {{ targetId: string, deferred: Set<string>, timer: any, element?: any, block?: string }|null} */
   let jump = null;
   /** @type {Set<string>} */
   let visible = new Set();
@@ -114,11 +136,34 @@ export function createJarsNav(deps) {
 
   function settleJump() {
     if (!jump) return;
-    const { targetId, deferred, timer } = jump;
+    const { targetId, deferred, timer, element, block } = jump;
     jump = null;
     if (timer != null) win?.clearTimeout?.(timer);
     // Load what is in view now (the sections the scroll merely passed are not).
     for (const id of deferred) if (visible.has(id)) loadHistory(id);
+    if (element) {
+      // A non-section target (the create panel). The sections that load at settle grow ABOVE it after
+      // the first correction, so re-check a few times while their rows arrive.
+      let rechecks = ELEMENT_RECHECKS;
+      cancelRecheck();
+      takeoverElement = element;
+      if (win?.addEventListener) {
+        for (const type of TAKEOVER_EVENTS) win.addEventListener(type, onTakeover, { passive: true });
+        takeoverListening = true;
+      }
+      const correct = () => {
+        recheckTimer = null;
+        const r = element.getBoundingClientRect?.();
+        const vh = win?.innerHeight;
+        if (r && (r.top < 0 || (typeof vh === 'number' && r.bottom > vh))) {
+          element.scrollIntoView?.({ block: block ?? 'nearest', behavior: 'instant' });
+        }
+        if (--rechecks > 0 && win?.setTimeout) recheckTimer = win.setTimeout(correct, ELEMENT_RECHECK_MS);
+        else cancelRecheck();
+      };
+      correct();
+      return;
+    }
     const target = document.getElementById?.(targetId) ?? getSectionRefs(targetId.slice('jar-'.length))?.root;
     if (!target?.getBoundingClientRect) return;
     const margin = parseFloat(win?.getComputedStyle?.(target)?.scrollMarginTop) || 0;
@@ -127,14 +172,44 @@ export function createJarsNav(deps) {
     }
   }
 
-  function beginJump(targetId) {
+  function cancelRecheck() {
+    if (recheckTimer != null) win?.clearTimeout?.(recheckTimer);
+    recheckTimer = null;
+    if (takeoverListening) {
+      for (const type of TAKEOVER_EVENTS) win?.removeEventListener?.(type, onTakeover);
+      takeoverListening = false;
+    }
+    takeoverElement = null;
+  }
+
+  function beginJump(targetId, extra) {
     if (!win || jump?.targetId === targetId) return;
+    cancelRecheck();
     if (jump?.timer != null) win.clearTimeout?.(jump.timer);
     // A replaced jump keeps what it deferred: those sections are still in view and get no new observer callback.
     const deferred = jump?.deferred ?? new Set();
-    jump = { targetId, deferred, timer: win.setTimeout(settleJump, JUMP_FALLBACK_MS) };
+    jump = { targetId, deferred, timer: win.setTimeout(settleJump, JUMP_FALLBACK_MS), ...extra };
     // The new target loads at once, as it does when the jump starts fresh.
     if (deferred.delete(targetId)) loadHistory(targetId);
+  }
+
+  /**
+   * Start a jump whose target is an element with no history of its own (the create panel).
+   * The caller issues the scroll itself; this defers the loads it passes over and corrects at settle.
+   * @param {any} element
+   * @param {{ block?: string }} [options]
+   */
+  function jumpToElement(element, options) {
+    if (!element) return;
+    // A fresh open is a new jump even if the previous one for this element has not settled.
+    const carried = jump?.element === element ? jump.deferred : null;
+    if (carried) {
+      if (jump?.timer != null) win?.clearTimeout?.(jump.timer);
+      jump = null;
+    }
+    beginJump('element:' + (element.id ?? ''), { element, block: options?.block ?? 'nearest' });
+    // The replaced jump's deferrals are still in view and get no new observer callback.
+    if (carried && jump) for (const id of carried) jump.deferred.add(id);
   }
 
   function onNavClick(event) {
@@ -187,6 +262,7 @@ export function createJarsNav(deps) {
   }
 
   function destroy() {
+    cancelRecheck();
     if (jump?.timer != null) win?.clearTimeout?.(jump.timer);
     jump = null;
     navEl.removeEventListener?.('click', onNavClick);
@@ -196,5 +272,5 @@ export function createJarsNav(deps) {
     scrollObserver = null;
   }
 
-  return { render, observeSectionsIfChanged, setActiveNav, destroy };
+  return { render, observeSectionsIfChanged, setActiveNav, jumpToElement, destroy };
 }

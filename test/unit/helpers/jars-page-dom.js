@@ -95,7 +95,8 @@ class Element {
     visit(this);
     return found;
   }
-  focus() {
+  focus(options) {
+    this.focusOptions = options;
     if (this.ownerDocument) this.ownerDocument.activeElement = this;
     this.focused = true;
   }

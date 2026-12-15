@@ -120,7 +120,8 @@ import { createJarsCreatePanel } from './jars-create-controller.js';
       ui = next;
     },
     getSectionRefs: (rowId) => sectionsController.getSectionRefs(rowId),
-    requestRender: render
+    requestRender: render,
+    jumpToElement: (el, options) => jarsNav.jumpToElement(el, options)
   });
 
   function render() {
