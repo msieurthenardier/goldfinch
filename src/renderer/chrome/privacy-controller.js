@@ -1,4 +1,5 @@
 import { createShieldsSection } from './shields-section.js';
+import { isInternalPageUrl } from '../../shared/url-safety.js';
 
 /** @typedef {any} Tab */
 
@@ -21,7 +22,7 @@ export function createPrivacyController(deps) {
     buildAutomationIndicatorModel,
     isSafeColor,
     escapeHtml,
-    isInternalPageUrl
+    openJarsPage
   } = deps;
   /* --------------------------------------------------------- privacy panel */
 
@@ -139,17 +140,21 @@ export function createPrivacyController(deps) {
     const tab = activeTab();
     if (!tab || tab.wcId == null) return;
     try {
-      tab.privacy.cookies = await window.goldfinch.privacyCookies({ webContentsId: tab.wcId, url: tab.url });
+      tab.privacy.cookies = await window.goldfinch.privacyCookies({ webContentsId: tab.wcId });
       if (tab.id === ctx.activeTabId) renderPrivacy();
     } catch {
       /* ignore */
     }
   }
 
-  async function clearCookies(scope) {
+  // Clears this site's cookies only. The `site` echoed to main is the one the card
+  // rendered; main refuses it when the tab has since moved to another site (sortie 12, DD3).
+  async function clearCookies() {
     const tab = activeTab();
-    if (!tab) return;
-    const res = await window.goldfinch.privacyClearCookies({ webContentsId: tab.wcId, scope, url: tab.url });
+    if (!tab || tab.wcId == null) return;
+    const site = tab.privacy && tab.privacy.cookies && tab.privacy.cookies.site;
+    if (!site) return;
+    const res = await window.goldfinch.privacyClearCookies({ webContentsId: tab.wcId, scope: 'site', site });
     toast('Cookies cleared', `${res.removed} cookie(s) removed`);
     fetchCookies();
   }
@@ -549,22 +554,49 @@ export function createPrivacyController(deps) {
       tpSec.appendChild(pList(net.thirdPartyList.map((x) => `${x.domain} (${x.count})`)));
     body.appendChild(tpSec);
 
-    // Cookies + storage
+    // Cookies + storage (this site only; sortie 12)
     const ck = p && p.cookies;
+    const ckSite = ck && typeof ck.site === 'string' ? ck.site : '';
+    const ckCount = ck && Number.isFinite(ck.count) ? ck.count : 0;
+    const ckList = ck && Array.isArray(ck.list) ? ck.list : [];
     const cSec = pSection(
       'Cookies',
       '',
-      ck ? `Stored: ${ck.first} first-party · ${ck.third} third-party` : 'Loading…',
+      !ck
+        ? 'Loading…'
+        : ckSite
+          ? `This site (${ckSite}): ${ckCount} ${ckCount === 1 ? 'cookie' : 'cookies'}`
+          : 'No site',
       ''
     );
+    if (ck && ckCount > 50 && ckList.length) {
+      const more = document.createElement('div');
+      more.className = 'ps-sub';
+      more.textContent = `showing the first 50 of ${ckCount}`;
+      cSec.appendChild(more);
+    }
+    const note = document.createElement('div');
+    note.className = 'ps-sub';
+    note.textContent = "Cookies other sites set inside this page can't be told apart from their cookies elsewhere.";
+    cSec.appendChild(note);
     const cBtns = document.createElement('div');
     cBtns.className = 'privacy-buttons';
-    cBtns.appendChild(pButton('Clear third-party', () => clearCookies('third')));
-    cBtns.appendChild(pButton('Clear all cookies', () => clearCookies('all')));
+    if (ckSite) {
+      const clearBtn = pButton("Clear this site's cookies", () => clearCookies());
+      clearBtn.disabled = ckCount === 0;
+      cBtns.appendChild(clearBtn);
+    }
     cBtns.appendChild(pButton('Clear site storage', clearStorage));
     cSec.appendChild(cBtns);
-    if (ck && ck.list.length)
-      cSec.appendChild(pList(ck.list.slice(0, 50).map((c) => `[${c.third ? '3rd' : '1st'}] ${c.name} — ${c.domain}`)));
+    const jar = tab && tab.container;
+    if (tab && isWebTab(tab) && jar && typeof jar.id === 'string' && jar.id && !jar.burner) {
+      const jarBtns = document.createElement('div');
+      jarBtns.className = 'privacy-buttons';
+      // Must equal jars-tabs.js's `'jar-' + row.id + '--' + panel.id` (drift-guarded in a test).
+      jarBtns.appendChild(pButton('All cookies in this jar', () => openJarsPage('jar-' + jar.id + '--cookies')));
+      cSec.appendChild(jarBtns);
+    }
+    if (ckList.length) cSec.appendChild(pList(ckList.slice(0, 50).map((c) => `${c.name} — ${c.domain}`)));
     body.appendChild(cSec);
 
     // Fingerprinting

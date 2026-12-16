@@ -579,7 +579,7 @@ privacyController = createPrivacyController({
   buildAutomationIndicatorModel,
   isSafeColor,
   escapeHtml,
-  isInternalPageUrl
+  openJarsPage: (fragment) => pageActions.openJarsPage(fragment)
 });
 
 windowController = createWindowController({

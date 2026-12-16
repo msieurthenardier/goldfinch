@@ -13,8 +13,20 @@ function makeHarness(options = {}) {
   const events = [];
   const chromeForTabCalls = [];
   const chromeSender = {};
+  const removed = [];
   const webSession = {
-    cookies: { get: async () => [], remove: async () => {} },
+    // `options.cookies` (a mutable array) backs get/remove; `remove(url, name)` splices the
+    // first cookie of that name out and records [url, name] in `removed` (sortie 12).
+    cookies: {
+      get: async () => (options.cookies ? options.cookies.slice() : []),
+      remove: async (url, name) => {
+        removed.push([url, name]);
+        if (options.cookies) {
+          const i = options.cookies.findIndex((c) => c.name === name);
+          if (i >= 0) options.cookies.splice(i, 1);
+        }
+      }
+    },
     clearStorageData: async (opts) => events.push(['clear-storage', opts]),
     clearCache: async () => events.push(['clear-cache'])
   };
@@ -23,7 +35,8 @@ function makeHarness(options = {}) {
     id: 5,
     session: webSession,
     isDestroyed: () => false,
-    getURL: () => 'https://example.com/',
+    // `options.url` is an object `{ value }` a test can mutate to "navigate".
+    getURL: () => (options.url ? options.url.value : 'https://example.com/'),
     getZoomFactor: () => 1.25,
     isDevToolsOpened: () => true,
     focus: () => events.push(['focus']),
@@ -159,8 +172,8 @@ function makeHarness(options = {}) {
     isSafeTabUrl: (url) => typeof url === 'string' && url.startsWith('https://'),
     getChromeContents: () => chrome,
     session: { fromPartition: (partition) => (partition === 'internal' ? internalSession : webSession) },
-    registrableDomain: (host) => host,
-    hostnameOf: (url) => new URL(url).hostname,
+    registrableDomain: options.registrableDomain || ((host) => host),
+    hostnameOf: options.hostnameOf || ((url) => new URL(url).hostname),
     shields: { active: () => true },
     getVaultHuman: () => human,
     // M19 F1 Leg 2 (AC7): the browser-CSV-import flow's four channels — optional, threaded
@@ -197,7 +210,8 @@ function makeHarness(options = {}) {
     mediaProxyTokens,
     iconMenuWin,
     ownerRecord,
-    chromeForTabCalls
+    chromeForTabCalls,
+    removed
   };
 }
 
@@ -819,18 +833,17 @@ test('vault capture dismiss is chrome-class: a page sender is refused, a late di
   assert.deepEqual(h.human.dismissed, ['expired-id']);
 });
 
-test('privacy channels retain their exact empty/no-tab return shapes', async () => {
+test('privacy channels retain their exact empty/no-tab return shapes (site-scoped cookies, sortie 12)', async () => {
   const h = makeHarness();
   assert.deepEqual(await h.handlers.get('privacy-cookies')({}, { webContentsId: 999 }), {
-    firstParty: null,
-    first: 0,
-    third: 0,
-    total: 0,
+    site: '',
+    count: 0,
     list: []
   });
-  assert.deepEqual(await h.handlers.get('privacy-clear-cookies')({}, { webContentsId: 6, scope: 'all' }), {
-    removed: 0
-  });
+  assert.deepEqual(
+    await h.handlers.get('privacy-clear-cookies')({}, { webContentsId: 6, scope: 'site', site: 'example.com' }),
+    { removed: 0 }
+  );
   assert.deepEqual(
     await h.handlers.get('privacy-clear-storage')({}, { webContentsId: 999, url: 'https://example.com' }),
     {
@@ -1075,13 +1088,23 @@ test('NF7: the owning chrome reaches every tab-id channel; another window chrome
   h.events.length = 0;
 
   // privacy-*: real work for the owner; the empty / no-tab shapes for everyone else.
-  const cookies = await pageGet('privacy-cookies', owner, { webContentsId: 5, url: 'https://example.com/' });
-  assert.equal(cookies.firstParty, 'example.com', 'the owner reads its own tab');
-  const empty = { firstParty: null, first: 0, third: 0, total: 0, list: [] };
+  // The payload `url` is ignored (the site comes from the tab's own committed URL).
+  const cookies = await pageGet('privacy-cookies', owner, { webContentsId: 5, url: 'https://elsewhere.test/' });
+  assert.equal(cookies.site, 'example.com', 'the owner reads its own tab, whatever url the payload carries');
+  const empty = { site: '', count: 0, list: [] };
   assert.deepEqual(await pageGet('privacy-cookies', other, { webContentsId: 5 }), empty);
   assert.deepEqual(await pageGet('privacy-cookies', owner, { webContentsId: 77 }), empty);
-  assert.deepEqual(await pageGet('privacy-clear-cookies', owner, { webContentsId: 5, scope: 'all' }), { removed: 0 });
-  assert.deepEqual(await pageGet('privacy-clear-cookies', other, { webContentsId: 5, scope: 'all' }), { removed: 0 });
+  const clearPayload = { webContentsId: 5, scope: 'site', site: 'example.com' };
+  assert.deepEqual(
+    await pageGet('privacy-clear-cookies', owner, clearPayload),
+    { removed: 0 },
+    'owner, nothing to clear'
+  );
+  assert.deepEqual(await pageGet('privacy-clear-cookies', other, clearPayload), { removed: 0 });
+  assert.deepEqual(await pageGet('privacy-clear-cookies', owner, { ...clearPayload, webContentsId: 77 }), {
+    removed: 0
+  });
+  assert.deepEqual(h.removed, [], 'no refused caller removed a cookie');
   assert.deepEqual(await pageGet('privacy-clear-storage', owner, { webContentsId: 5, url: 'https://example.com/' }), {
     ok: true,
     origin: 'https://example.com'
@@ -1311,4 +1334,137 @@ test('guest-privacy-fp forwards only a validated object: fixed keys, non-negativ
     send(bad);
   }
   assert.deepEqual(h.events, [], 'every malformed payload was dropped whole');
+});
+
+// ---------------------------------------------------------------------------
+// Sortie 12 (site-scoped Cookies card): count, list and clear share ONE predicate
+// (src/main/site-cookies.js); the site comes from the tab's own committed URL.
+// REAL registrableDomain / hostnameOf from trackers.js (real TLDs: an unlisted TLD like .test
+// fails closed to the whole hostname, so subdomains would not merge) (the default harness uses an identity).
+// ---------------------------------------------------------------------------
+
+const { registrableDomain: realRegistrableDomain, hostnameOf: realHostnameOf } = require('../../src/main/trackers');
+
+function cookieHarness({ cookies, url }) {
+  const urlRef = { value: url };
+  const h = makeHarness({
+    cookies,
+    url: urlRef,
+    registrableDomain: realRegistrableDomain,
+    hostnameOf: realHostnameOf
+  });
+  const owner = eventFrom(h.chromeSender);
+  return {
+    h,
+    urlRef,
+    list: (payload = { webContentsId: 5 }) => h.handlers.get('privacy-cookies')(owner, payload),
+    clear: (payload) => h.handlers.get('privacy-clear-cookies')(owner, payload)
+  };
+}
+
+const ck = (domain, name, extra = {}) => ({ name, domain, path: '/', secure: true, expirationDate: 99, ...extra });
+
+test('privacy-cookies: a site with no cookies in a jar full of other sites reads zero (AC4)', async () => {
+  const jar = [ck('a.com', 'a1'), ck('.b.com', 'b1'), ck('c.com', 'c1'), ck('.d.com', 'd1')];
+  const c = cookieHarness({ cookies: jar, url: 'https://d.com/' });
+  const res = await c.list();
+  assert.equal(res.site, 'd.com');
+  assert.equal(res.count, 1, 'only the .d.com cookie');
+  assert.deepEqual(res.list, [{ name: 'd1', domain: '.d.com', secure: true, session: false }]);
+  const none = cookieHarness({
+    cookies: [ck('a.com', 'a1'), ck('.b.com', 'b1'), ck('c.com', 'c1')],
+    url: 'https://d.com/'
+  });
+  assert.deepEqual(await none.list(), { site: 'd.com', count: 0, list: [] });
+  none.urlRef.value = 'about:blank';
+  assert.deepEqual(await none.list(), { site: '', count: 0, list: [] }, 'no site -> nothing counted');
+});
+
+test('privacy-cookies: list is sorted by domain then name, carries no value/third, caps at 300 with the full count', async () => {
+  const jar = [];
+  for (let i = 0; i < 320; i++) jar.push(ck('a.com', 'n' + String(i).padStart(3, '0'), { value: 'secret' }));
+  jar.push(ck('.a.com', 'z'), ck('www.a.com', 'a'));
+  const c = cookieHarness({ cookies: jar, url: 'https://a.com/' });
+  const res = await c.list();
+  assert.equal(res.count, 322);
+  assert.equal(res.list.length, 300);
+  assert.deepEqual(Object.keys(res.list[0]).sort(), ['domain', 'name', 'secure', 'session']);
+  assert.equal(res.list[0].domain, '.a.com', "'.' sorts before letters");
+  const sorted = [...res.list].sort((x, y) => (x.domain + '\0' + x.name < y.domain + '\0' + y.name ? -1 : 1));
+  assert.deepEqual(res.list, sorted);
+});
+
+test('privacy-clear-cookies: clears exactly what privacy-cookies counted; another site survives (AC5/AC6)', async () => {
+  const jar = [
+    ck('a.com', 'a1'),
+    ck('.a.com', 'a2'),
+    ck('www.a.com', 'a3', { secure: false, path: '/x' }),
+    ck('b.com', 'b1'),
+    ck('.b.com', 'b2')
+  ];
+  const c = cookieHarness({ cookies: jar, url: 'https://www.a.com/' });
+  const before = await c.list();
+  assert.equal(before.count, 3);
+  // The payload url (another site) changes nothing: the site comes from main.
+  const res = await c.clear({ webContentsId: 5, scope: 'site', site: before.site, url: 'https://b.com/' });
+  assert.deepEqual(res, { removed: before.count });
+  assert.deepEqual(c.h.removed.map(([, name]) => name).sort(), ['a1', 'a2', 'a3']);
+  assert.ok(
+    c.h.removed.some(([url]) => url === 'http://www.a.com/x'),
+    'removal url keeps scheme/host/path'
+  );
+  assert.deepEqual(
+    jar.map((x) => x.name),
+    ['b1', 'b2'],
+    'site B untouched'
+  );
+  assert.deepEqual(await c.list(), { site: 'a.com', count: 0, list: [] });
+});
+
+test('privacy-clear-cookies: an IPv6 host-only cookie is removed with a bracketed host', async () => {
+  const c = cookieHarness({ cookies: [ck('::1', 'v6'), ck('127.0.0.1', 'v4')], url: 'https://[::1]/' });
+  assert.equal((await c.list()).count, 1);
+  assert.deepEqual(await c.clear({ webContentsId: 5, scope: 'site', site: '::1' }), { removed: 1 });
+  assert.deepEqual(c.h.removed, [['https://[::1]/', 'v6']]);
+});
+
+test('privacy-clear-cookies: any other scope, site or page removes nothing (AC7)', async () => {
+  const bad = [
+    { scope: 'third', site: 'a.com' },
+    { scope: 'all', site: 'a.com' },
+    { scope: ['site'], site: 'a.com' },
+    { scope: {}, site: 'a.com' },
+    { site: 'a.com' },
+    { scope: 'site' },
+    { scope: 'site', site: '' },
+    { scope: 'site', site: ['a.com'] },
+    { scope: 'site', site: {} },
+    { scope: 'site', site: 5 },
+    { scope: 'site', site: 'b.com' }
+  ];
+  for (const extra of bad) {
+    const c = cookieHarness({ cookies: [ck('a.com', 'a1'), ck('b.com', 'b1')], url: 'https://a.com/' });
+    assert.deepEqual(await c.clear({ webContentsId: 5, ...extra }), { removed: 0 }, JSON.stringify(extra));
+    assert.deepEqual(c.h.removed, [], JSON.stringify(extra));
+  }
+  // The page navigated between the render and the click.
+  const nav = cookieHarness({ cookies: [ck('a.com', 'a1'), ck('b.com', 'b1')], url: 'https://a.com/' });
+  nav.urlRef.value = 'https://b.com/';
+  assert.deepEqual(await nav.clear({ webContentsId: 5, scope: 'site', site: 'a.com' }), { removed: 0 });
+  // about:blank, with an empty or a populated site.
+  const blank = cookieHarness({ cookies: [ck('a.com', 'a1')], url: 'about:blank' });
+  assert.deepEqual(await blank.clear({ webContentsId: 5, scope: 'site', site: 'a.com' }), { removed: 0 });
+  assert.deepEqual(await blank.clear({ webContentsId: 5, scope: 'site', site: '' }), { removed: 0 });
+  assert.deepEqual(blank.h.removed, []);
+  assert.deepEqual(nav.h.removed, []);
+});
+
+test("privacy-clear-cookies: another window's chrome and a page sender are refused (real gate)", async () => {
+  const c = cookieHarness({ cookies: [ck('a.com', 'a1')], url: 'https://a.com/' });
+  const payload = { webContentsId: 5, scope: 'site', site: 'a.com' };
+  assert.deepEqual(await c.h.handlers.get('privacy-clear-cookies')(eventFrom(c.h.otherChromeSender), payload), {
+    removed: 0
+  });
+  assert.deepEqual(await c.h.handlers.get('privacy-clear-cookies')(guestEvent(5), payload), { removed: 0 });
+  assert.deepEqual(c.h.removed, []);
 });
