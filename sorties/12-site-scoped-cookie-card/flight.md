@@ -1,6 +1,6 @@
 # Sortie: Site-scoped Cookies card in the privacy panel
 
-**Status**: landed
+**Status**: completed
 
 ## Charter
 
