@@ -1,6 +1,6 @@
 # Sortie: Site-scoped Cookies card in the privacy panel
 
-**Status**: in-flight
+**Status**: landed
 
 ## Charter
 
@@ -97,7 +97,7 @@ Rescope the privacy panel's Cookies card from "the whole jar, split by whether a
 - [x] Helper + handlers green under unit tests (count, list and clear agree; other site untouched)
 - [x] Panel shows site-scoped copy, one clear button, link only for persistent jars
 - [x] Live smoke on the fixture passes
-- [ ] HAT on center-label.com and a site the operator is signed into
+- [x] HAT on center-label.com and a site the operator is signed into
 
 ### Adaptation Criteria
 
@@ -115,17 +115,17 @@ Rescope the privacy panel's Cookies card from "the whole jar, split by whether a
 > **Note:** These are tentative suggestions, not commitments. Legs are planned and created one at a time as the flight progresses. This list will evolve based on discoveries during implementation.
 
 - [x] `site-scoped-cookies` - Site predicate helper, both handlers, panel Cookies section, typings, tests, docs, live smoke on the fixture
-- [ ] `hat-and-alignment` *(optional, operator opted in)* - Guided HAT: center-label.com in a jar holding other sites' cookies; a site the operator is signed into (count, clear, still signed in elsewhere); a burner tab (no link); the jars link landing on the Cookies tab
+- [x] `hat-and-alignment` *(optional, operator opted in)* - Guided HAT: center-label.com in a jar holding other sites' cookies; a site the operator is signed into (count, clear, still signed in elsewhere); a burner tab (no link); the jars link landing on the Cookies tab
 
 ---
 
 ## Post-Flight
 
 ### Completion Checklist
-- [ ] All legs completed
+- [x] All legs completed
 - [ ] Code merged
-- [ ] Tests passing
-- [ ] Documentation updated
+- [x] Tests passing
+- [x] Documentation updated
 
 ### Verification
 On center-label.com in a jar holding other sites' cookies, the Cookies card reads "This site: 0 cookies" with an empty list; pressing **Clear this site's cookies** on any site leaves other sites signed in; **All cookies in this jar** opens the jar's Cookies tab on `goldfinch://jars`.
