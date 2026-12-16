@@ -190,7 +190,10 @@ function harness() {
       calls.push(['clearStorage', value]);
       return { ok: true, origin: 'https://example.test' };
     },
-    privacyCookies: async () => ({ first: 0, third: 0, list: [] }),
+    privacyCookies: async (value) => {
+      calls.push(['privacyCookies', value]);
+      return ext.cookiesReply || { site: 'example.test', count: 0, list: [] };
+    },
     identityNew: (value) => {
       calls.push(['identityNew', value]);
       return new Promise((resolve) => {
@@ -211,7 +214,7 @@ function harness() {
       net: { firstParty: 'example.test', trackers: { count: 3, blocked: 3 }, stripped: 0, cookiesBlocked: 0 },
       fp: {},
       permissions: [],
-      cookies: [],
+      cookies: { site: '', count: 0, list: [] },
       reloadStale: false
     }
   };
@@ -245,7 +248,7 @@ function harness() {
     },
     isSafeColor: () => true,
     escapeHtml: String,
-    isInternalPageUrl: (url) => url.startsWith('goldfinch://')
+    openJarsPage: (fragment) => calls.push(['openJarsPage', fragment])
   };
   return {
     deps,
@@ -275,7 +278,7 @@ async function create(h) {
 // sections, which need a fuller net/cookies fixture than the other tests in
 // this file exercise (they never drive togglePrivacy(true) / renderPrivacy()
 // directly — the base tabA fixture's `cookies: []` shape is never read as a
-// `{ first, third, list }` object elsewhere).
+// `{ site, count, list }` object elsewhere).
 const fullNet = {
   firstParty: 'example.test',
   trackers: { count: 3, blocked: 3, allowed: 0 },
@@ -284,7 +287,7 @@ const fullNet = {
   stripped: 0,
   cookiesBlocked: 0
 };
-const fullCookies = { first: 0, third: 0, list: [] };
+const fullCookies = { site: 'example.test', count: 0, list: [] };
 
 test('an unsafe jar color is gated by isSafeColor before it reaches the pJar() innerHTML sink (squawk 0020)', async () => {
   const h = harness();
@@ -331,18 +334,188 @@ test('Shields changes and site pause persist without implicit reload', async () 
   );
 });
 
-test('cookie and storage clearing preserve active tab payloads and user feedback', async () => {
-  const h = harness();
+// --- Sortie 12: the site-scoped Cookies card ---------------------------------------------
+
+const cookiesSection = (h) => h.els.privacyBody.children.find((c) => c.innerHTML.includes('ps-title">Cookies<'));
+const buttonsOf = (node) => node.walk().filter((n) => n.tagName === 'button');
+const buttonByText = (node, text) => buttonsOf(node).find((b) => b.textContent === text);
+
+async function renderCookies(h, cookies, mutate) {
+  h.tabA.privacy = { ...h.tabA.privacy, net: fullNet, cookies };
+  if (mutate) mutate(h);
   const controller = await create(h);
-  await controller.clearCookies('site');
-  await controller.clearStorage();
+  controller.togglePrivacy(true);
+  return { controller, sec: cookiesSection(h) };
+}
+
+test('Cookies card: one site-scoped count line, fixed note, one clear button, no third-party anything', async () => {
+  const h = harness();
+  const list = [{ name: 'sid', domain: '.example.test', secure: true, session: false }];
+  const { sec } = await renderCookies(h, { site: 'example.test', count: 1, list });
+  assert.match(sec.innerHTML, /This site \(example\.test\): 1 cookie</, 'singular');
+  assert.doesNotMatch(sec.innerHTML, /1 cookies/);
+  assert.ok(
+    sec
+      .walk()
+      .some(
+        (n) =>
+          n.textContent === "Cookies other sites set inside this page can't be told apart from their cookies elsewhere."
+      )
+  );
+  assert.deepEqual(
+    buttonsOf(sec).map((b) => b.textContent),
+    ["Clear this site's cookies", 'Clear site storage', 'All cookies in this jar']
+  );
+  assert.ok(
+    sec.walk().some((n) => n.innerHTML.includes('sid — .example.test')),
+    'row has no 1st/3rd prefix'
+  );
+  assert.doesNotMatch(
+    JSON.stringify(sec.walk().map((n) => n.innerHTML + n.textContent)),
+    /1st|3rd|third-party|Clear all cookies/i
+  );
+  assert.equal(buttonByText(sec, "Clear this site's cookies").disabled, false);
+});
+
+test('Cookies card: plural, zero disables the clear button, no site hides it and reads No site, the 50-row note', async () => {
+  const zero = harness();
+  const z = (await renderCookies(zero, { site: 'example.test', count: 0, list: [] })).sec;
+  assert.match(z.innerHTML, /This site \(example\.test\): 0 cookies</);
+  assert.equal(buttonByText(z, "Clear this site's cookies").disabled, true);
+
+  const none = harness();
+  const n = (await renderCookies(none, { site: '', count: 0, list: [] })).sec;
+  assert.match(n.innerHTML, />No site</);
+  assert.equal(buttonByText(n, "Clear this site's cookies"), undefined);
+
+  const many = harness();
+  const list = Array.from({ length: 80 }, (_, i) => ({
+    name: 'c' + i,
+    domain: 'example.test',
+    secure: true,
+    session: true
+  }));
+  const m = (await renderCookies(many, { site: 'example.test', count: 120, list })).sec;
+  assert.match(m.innerHTML, /This site \(example\.test\): 120 cookies</);
+  assert.ok(m.walk().some((n) => n.textContent === 'showing the first 50 of 120'));
+  const rows = m.walk().find((n) => n.classList.contains('ps-list'));
+  assert.equal((rows.innerHTML.match(/class="ps-item"/g) || []).length, 50);
+});
+
+test('Cookies card: page-supplied names and domains are escaped (real escapeHtml)', async () => {
+  const h = harness();
+  const evil = '<img src=x onerror=alert(1)>';
+  const escapeHtml = (v) =>
+    String(v).replace(
+      /[&<>"']/g,
+      (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]
+    );
+  const { sec } = await renderCookies(
+    h,
+    { site: evil, count: 1, list: [{ name: evil, domain: evil, secure: true, session: true }] },
+    (hh) => {
+      hh.deps.escapeHtml = escapeHtml;
+    }
+  );
+  const html = sec
+    .walk()
+    .map((n) => n.innerHTML)
+    .join('\n');
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+});
+
+test("Clicking the rendered Clear button sends exactly { webContentsId, scope: 'site', site } and re-fetches", async () => {
+  const h = harness();
+  const { sec } = await renderCookies(h, { site: 'example.test', count: 2, list: [] });
+  buttonByText(sec, "Clear this site's cookies").dispatch('click');
+  for (let i = 0; i < 6; i++) await Promise.resolve();
   assert.deepEqual(h.calls.find(([name]) => name === 'clearCookies')[1], {
     webContentsId: 10,
     scope: 'site',
-    url: h.tabA.url
+    site: 'example.test'
   });
-  assert.deepEqual(h.calls.find(([name]) => name === 'clearStorage')[1], { url: h.tabA.url, webContentsId: 10 });
   assert.ok(h.toasts.some(([title]) => title === 'Cookies cleared'));
+  const fetches = h.calls.filter(([name]) => name === 'privacyCookies');
+  assert.ok(fetches.length >= 1);
+  assert.deepEqual(fetches.at(-1)[1], { webContentsId: 10 }, 'fetchCookies sends the tab id only');
+});
+
+test('a render after Clear shows the re-fetched count', async () => {
+  const h = harness();
+  h.ext.cookiesReply = { site: 'example.test', count: 0, list: [] };
+  const { controller } = await renderCookies(h, { site: 'example.test', count: 2, list: [] });
+  await controller.clearCookies();
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  assert.match(cookiesSection(h).innerHTML, /This site \(example\.test\): 0 cookies</);
+});
+
+test('clearCookies with no rendered site makes no call', async () => {
+  const h = harness();
+  h.ext.cookiesReply = { site: '', count: 0, list: [] };
+  const { controller } = await renderCookies(h, { site: '', count: 0, list: [] });
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  await controller.clearCookies();
+  assert.equal(
+    h.calls.some(([name]) => name === 'clearCookies'),
+    false
+  );
+});
+
+test('All cookies in this jar: present only for a web tab in a persistent jar; click opens the cookies fragment', async () => {
+  const jarLink = (sec) => buttonByText(sec, 'All cookies in this jar');
+  const ok = harness();
+  const { sec } = await renderCookies(ok, fullCookies);
+  jarLink(sec).dispatch('click');
+  assert.deepEqual(
+    ok.calls.find(([name]) => name === 'openJarsPage'),
+    ['openJarsPage', 'jar-jar-a--cookies']
+  );
+
+  const burner = harness();
+  assert.equal(
+    jarLink(
+      (await renderCookies(burner, fullCookies, (hh) => (hh.tabA.container = { ...hh.tabA.container, burner: true })))
+        .sec
+    ),
+    undefined
+  );
+  const internal = harness();
+  assert.equal(jarLink((await renderCookies(internal, fullCookies, (hh) => (hh.tabA.internal = true))).sec), undefined);
+  const noJar = harness();
+  assert.equal(jarLink((await renderCookies(noJar, fullCookies, (hh) => (hh.tabA.container = null))).sec), undefined);
+  const noId = harness();
+  assert.equal(
+    jarLink((await renderCookies(noId, fullCookies, (hh) => (hh.tabA.container = { name: 'x' }))).sec),
+    undefined
+  );
+});
+
+test("the chrome's jars-page fragment equals the jars page's own panel id (drift guard)", () => {
+  const fs = require('node:fs');
+  const tabsSrc = fs.readFileSync(path.join(__dirname, '../../src/renderer/pages/jars-tabs.js'), 'utf8');
+  // Throws rather than passing vacuously when the template moves.
+  const m = /const panelId = ('jar-' \+ row\.id \+ '--' \+ panel\.id);/.exec(tabsSrc);
+  assert.ok(m, "jars-tabs.js no longer builds the panel id as 'jar-' + row.id + '--' + panel.id");
+  const jarsPageId = new Function('row', 'panel', 'return ' + m[1])({ id: 'my-jar' }, { id: 'cookies' });
+  const h = harness();
+  return (async () => {
+    h.tabA.container = { ...h.tabA.container, id: 'my-jar' };
+    const { sec } = await renderCookies(h, fullCookies);
+    buttonByText(sec, 'All cookies in this jar').dispatch('click');
+    assert.equal(h.calls.find(([name]) => name === 'openJarsPage')[1], jarsPageId);
+    const { isInternalPageUrl } = await import(
+      pathToFileURL(path.join(__dirname, '../../src/shared/url-safety.js')).href
+    );
+    assert.equal(isInternalPageUrl('goldfinch://jars#' + jarsPageId), true);
+  })();
+});
+
+test('storage clearing keeps its payload and feedback', async () => {
+  const h = harness();
+  const controller = await create(h);
+  await controller.clearStorage();
+  assert.deepEqual(h.calls.find(([name]) => name === 'clearStorage')[1], { url: h.tabA.url, webContentsId: 10 });
   assert.ok(h.toasts.some(([title]) => title === 'Site storage cleared'));
 });
 

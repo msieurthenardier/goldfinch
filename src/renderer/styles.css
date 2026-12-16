@@ -453,8 +453,12 @@ a:focus-visible {
   cursor: pointer;
   font-size: 12px;
 }
-.text-btn:hover {
+.text-btn:hover:not(:disabled) {
   background: var(--bg);
+}
+.text-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 .text-btn.small {
   padding: 4px 9px;

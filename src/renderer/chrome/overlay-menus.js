@@ -198,8 +198,14 @@ export function createChromePageActions({
     createTab('goldfinch://downloads', null, { trusted: true });
   }
 
-  function openJarsPage() {
-    createTab('goldfinch://jars', null, { trusted: true });
+  // `fragment` (optional) is built by the chrome from its own container id (jar ids are
+  // slugs, so no encoding); a non-string or empty value opens the bare page.
+  function openJarsPage(fragment) {
+    createTab(
+      typeof fragment === 'string' && fragment !== '' ? 'goldfinch://jars#' + fragment : 'goldfinch://jars',
+      null,
+      { trusted: true }
+    );
   }
 
   function openVaultPage() {

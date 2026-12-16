@@ -6,13 +6,14 @@ const { sanitizeFpCounts } = require('../shared/privacy-fp');
 const { committedOriginOf } = require('./vault/committed-origin');
 const { destinationDisplay } = require('../shared/vault-destination');
 const { validateMediaList } = require('./media-list');
+const { siteOf, isSiteCookie } = require('./site-cookies');
 // Generate-in-picker gesture payload validation (Mission 21, Flight 4, Leg 3 —
 // generate-in-picker, DD5/AC8). Real ES module, loaded via Node's synchronous
 // require(esm) — the settings-store.js / search-engines.js precedent.
 const { sanitizeGenerateConstraints, resolvePolicy } = require('../shared/password-policy');
 
 const PAGE_CONTEXT_ACTIONS = new Set(['cut', 'copy', 'paste', 'undo', 'redo']);
-const EMPTY_COOKIES = Object.freeze({ firstParty: null, first: 0, third: 0, total: 0, list: [] });
+const EMPTY_COOKIES = Object.freeze({ site: '', count: 0, list: [] });
 // The refusal value for `privacy-cookies` (frozen: the gate hands the same object to every refusal).
 const EMPTY_COOKIES_REFUSAL = Object.freeze({ ...EMPTY_COOKIES, list: Object.freeze([]) });
 
@@ -824,33 +825,31 @@ function registerBrowserIpc({
     { value: { ok: false } }
   );
 
+  const siteDeps = { registrableDomain, hostnameOf };
+
   gate.owningChrome.handle(
     'privacy-cookies',
     webContentsIdOfPayload,
     async (event, payload) => {
-      const { webContentsId, url } = /** @type {any} */ (payload || {});
+      const { webContentsId } = /** @type {any} */ (payload || {});
       const wc = webContentsId != null ? webContents.fromId(webContentsId) : null;
       if (!wc || wc.session.__goldfinchInternal) return { ...EMPTY_COOKIES, list: [] };
-      const firstParty = registrableDomain(hostnameOf(url || wc.getURL() || ''));
+      // The site comes from main's own committed URL, never the payload (sortie 12, DD5).
+      const site = siteOf(wc.getURL(), siteDeps);
+      if (!site) return { ...EMPTY_COOKIES, list: [] };
       const all = await wc.session.cookies.get({});
-      let first = 0;
-      let third = 0;
-      const list = all
-        .map((cookie) => {
-          const domain = registrableDomain(cookie.domain.replace(/^\./, ''));
-          const isThird = !!firstParty && domain !== firstParty;
-          if (isThird) third++;
-          else first++;
-          return {
-            name: cookie.name,
-            domain: cookie.domain,
-            third: isThird,
-            secure: cookie.secure,
-            session: !cookie.expirationDate
-          };
-        })
-        .sort((a, b) => (a.third === b.third ? 0 : a.third ? 1 : -1));
-      return { firstParty, first, third, total: all.length, list: list.slice(0, 300) };
+      const mine = all.filter((cookie) => isSiteCookie(cookie, site, siteDeps));
+      const list = mine
+        .map((cookie) => ({
+          name: cookie.name,
+          domain: cookie.domain,
+          secure: cookie.secure,
+          session: !cookie.expirationDate
+        }))
+        .sort((a, b) =>
+          a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0
+        );
+      return { site, count: mine.length, list: list.slice(0, 300) };
     },
     { value: EMPTY_COOKIES_REFUSAL }
   );
@@ -859,19 +858,22 @@ function registerBrowserIpc({
     'privacy-clear-cookies',
     webContentsIdOfPayload,
     async (event, payload) => {
-      const { webContentsId, scope, url } = /** @type {any} */ (payload || {});
+      const { webContentsId, scope, site } = /** @type {any} */ (payload || {});
       const wc = webContentsId != null ? webContents.fromId(webContentsId) : null;
       if (!wc || wc.session.__goldfinchInternal) return { removed: 0 };
-      const firstParty = registrableDomain(hostnameOf(url || wc.getURL() || ''));
+      // Type checks BEFORE any comparison; the echoed site must still be the tab's site.
+      if (typeof scope !== 'string' || scope !== 'site') return { removed: 0 };
+      if (typeof site !== 'string' || site === '') return { removed: 0 };
+      if (site !== siteOf(wc.getURL(), siteDeps)) return { removed: 0 };
       const all = await wc.session.cookies.get({});
       let removed = 0;
       for (const cookie of all) {
-        const isThird = !!firstParty && registrableDomain(cookie.domain.replace(/^\./, '')) !== firstParty;
-        if (scope !== 'all' && !(scope === 'third' && isThird)) continue;
+        if (!isSiteCookie(cookie, site, siteDeps)) continue;
         const host = cookie.domain.replace(/^\./, '');
+        const urlHost = host.includes(':') ? `[${host}]` : host;
         try {
           await wc.session.cookies.remove(
-            `${cookie.secure ? 'https' : 'http'}://${host}${cookie.path || '/'}`,
+            `${cookie.secure ? 'https' : 'http'}://${urlHost}${cookie.path || '/'}`,
             cookie.name
           );
           removed++;
