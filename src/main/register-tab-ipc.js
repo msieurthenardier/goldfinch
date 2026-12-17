@@ -186,6 +186,10 @@ function registerTabIpc(deps) {
     // Leg `downloads`: records which partition a session belongs to (a burner session has no storage
     // path to derive it from); optional-chained so an offline harness that omits it is unaffected.
     noteSessionPartition,
+    // Mission 26 Flight 1 (DD14, DD16): the download policy's marker store (`download-markers.js`). Here it
+    // supplies the page-open stamp for a script-opened tab and takes the operator-navigation mark from the
+    // `tab-navigate` verbs. Optional: absent -> no stamp, no mark.
+    downloadMarkers,
     schedule: setTimeout,
     cancelScheduled: clearTimeout,
     // Leg 1 (capture-hold-safety): a GETTER CLOSURE (`() => _vaultHuman` in
@@ -232,7 +236,7 @@ function registerTabIpc(deps) {
       // renderer already handles) and constructs no view.
       const validated = validateTabCreate(payload, { isSafeTabUrl, isInternalPageUrl, jarsList: jars.list() });
       if (!validated) return null;
-      const { url, partition, trusted, restoreHistory } = validated;
+      const { url, partition, trusted, restoreHistory, scriptOpened } = validated;
       // -----------------------------------------------------------------------
       // Pick webPreferences by trust level (Leg 3).
       //
@@ -320,6 +324,12 @@ function registerTabIpc(deps) {
         restoreHistory && Array.isArray(restoreHistory.entries)
           ? (restoreHistory.entries[restoreHistory.index]?.url ?? null)
           : (url ?? null);
+      // Mission 26 Flight 1 (DD14): a tab the chrome opened for a page (`scriptOpened`) carries the stamp the
+      // download policy reads while the tab has no committed address: one FIFO entry per create, an empty
+      // queue reading UNCLICKED (fail closed). A create without the flag (operator, bookmark, OS link,
+      // automation `openTab`) is not stamped.
+      const pageOpened =
+        scriptOpened === true && !trusted && downloadMarkers ? downloadMarkers.shiftPageOpen(url) : undefined;
       rec.tabViews.set(wcId, {
         view,
         partition: trusted ? INTERNAL_PARTITION : partition,
@@ -347,7 +357,9 @@ function registerTabIpc(deps) {
         // (flight-log Decision: gate on this flag alone, never on `reason`).
         crash: null,
         hung: false,
-        killRequested: false
+        killRequested: false,
+        // Mission 26 Flight 1 (DD14): the download policy's page-open stamp (absent unless a page opened this tab).
+        ...(pageOpened ? { pageOpened } : {})
       });
       // Squawk 0073: a new tab is new topology — debounced snapshot re-arm.
       scheduleSnapshot?.();
@@ -1261,6 +1273,9 @@ function registerTabIpc(deps) {
       // Retry / the future cert-override proceed path) — automation's `navigate`
       // op calls `wc.loadURL` directly and never touches this flag (out of #216's
       // scope: the chrome never held focus on that path, diagnostic run item (h')).
+      // Mission 26 Flight 1 (DD16): the operator's own navigation (address bar, bookmark, Retry); the
+      // download policy lets a browser-initiated load of an existing tab save only with this mark.
+      downloadMarkers?.markOperatorNavigation(wcId);
       if (entry) {
         entry.lastRequestedUrl = target;
         const chromeWc = owner.chromeView.webContents;
@@ -1270,19 +1285,23 @@ function registerTabIpc(deps) {
         logger.warn('[tab-navigate] loadURL rejected:', err && (err.code || err.message || err));
       });
     } else if (verb === 'reload') {
+      downloadMarkers?.markOperatorNavigation(wcId);
       // Edge case (leg 2 Edge Cases): a guest that crashed before its first
       // commit has an empty history — `wc.reload()` is a no-op there, so fall
       // back to loading the entry's own effective URL (acceptable variation).
       reloadOrLoadEffective(wc, wcId, owner, 'reload', () => wc.reload());
     } else if (verb === 'reloadIgnoringCache') {
+      downloadMarkers?.markOperatorNavigation(wcId);
       // Sortie 03 DD4: hard reload — mirrors `reload` (incl. the empty-history
       // loadURL fallback) but bypasses the HTTP cache. Reads no `args`.
       reloadOrLoadEffective(wc, wcId, owner, 'hard-reload', () => wc.reloadIgnoringCache());
     } else if (verb === 'stop') {
       wc.stop();
     } else if (verb === 'goBack') {
+      downloadMarkers?.markOperatorNavigation(wcId);
       wc.navigationHistory.goBack();
     } else if (verb === 'goForward') {
+      downloadMarkers?.markOperatorNavigation(wcId);
       wc.navigationHistory.goForward();
     } else if (verb === 'kill-reload') {
       // Mission 20 Flight 3 Leg 2 (DD3): the hang bar's Kill-and-reload.
@@ -1294,6 +1313,7 @@ function registerTabIpc(deps) {
       // Decision, spike (f)).
       const entry = owner.tabViews.get(wcId);
       if (!entry || entry.trusted) return;
+      downloadMarkers?.markOperatorNavigation(wcId);
       entry.killRequested = true;
       wc.forcefullyCrashRenderer();
     }

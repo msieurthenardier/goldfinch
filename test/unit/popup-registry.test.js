@@ -223,3 +223,24 @@ test('closeAllForRecord isolates a throwing cancel seam and a throwing destroy (
   assert.equal(errors.length, 2, 'both failures logged');
   assert.equal(reg.listForRecord(record).length, 0, 'entries dropped even on destroy failure');
 });
+
+// ---- Mission 26 Flight 1 (DD14): the optional `pageOpened` stamp ----------------------------------------------
+
+test('register: pageOpened is carried ONLY when supplied (the exact-shape assertion above stays true without it)', () => {
+  const reg = createPopupRegistry();
+  const record = fakeRecord(1);
+  const win = fakeWin([], 'p1');
+  const without = reg.register(7, { openerWcId: 10, openerRecord: record, partition: 'persist:jar-a', win });
+  assert.equal('pageOpened' in without, false);
+  for (const stamp of [{ clicked: true }, { clicked: false }]) {
+    const entry = reg.register(8, {
+      openerWcId: 10,
+      openerRecord: record,
+      partition: 'persist:jar-a',
+      win,
+      pageOpened: stamp
+    });
+    assert.deepEqual(entry.pageOpened, stamp);
+    assert.equal(reg.getByWcId(8).pageOpened, stamp);
+  }
+});

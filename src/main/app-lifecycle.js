@@ -15,6 +15,9 @@ function registerAppLifecycle({
   // Leg `admin-reach` (DD2): `(wc) => void`, the scripted-document mark the dev chrome channel's engine
   // threads (main.js builds it from the same document-marks store as the MCP engine).
   markScripted,
+  // Mission 26 Flight 1 (DD16): `(wcId) => void`, the operator-navigation mark the dev chrome channel's engine
+  // threads (main.js builds it from the same marker store as the MCP engine).
+  markOperatorNavigation,
   // Leg `automation-input` (DD4): `{ begin }`, the shared injected-input counts the dev chrome channel's engine
   // brackets its input with (main.js builds the ONE store; the dev channel's engine is non-jar).
   injectedInput,
@@ -475,6 +478,8 @@ function registerAppLifecycle({
         // has no session, so it relies on the mark alone). Grep-pinned at BOTH createEngine sites.
         markScripted,
         injectedInput,
+        // Mission 26 Flight 1 (DD16): the operator-navigation mark (grep-pinned at BOTH createEngine sites).
+        markOperatorNavigation,
         chromeForTab,
         raiseWindowForTab,
         getHistoryReads: {

@@ -46,7 +46,7 @@ const { resolveContents, isInternalContents } = require('./resolve');
  *
  * @param {number} wcId   the webContentsId to navigate
  * @param {string} url    the URL to load
- * @param {{ fromId: (id: number) => any, chromeContents?: any, allowInternal?: boolean }} deps
+ * @param {{ fromId: (id: number) => any, chromeContents?: any, allowInternal?: boolean, markOperatorNavigation?: (wcId: number) => void }} deps
  * @returns {Promise<void>}
  */
 async function navigate(wcId, url, deps) {
@@ -57,6 +57,7 @@ async function navigate(wcId, url, deps) {
   if (isInternalContents(wc)) {
     throw new Error('automation: navigate — internal-session excluded');
   }
+  deps.markOperatorNavigation?.(wcId);
   return wc.loadURL(url);
 }
 
@@ -71,7 +72,7 @@ async function navigate(wcId, url, deps) {
  * even under admin's allowInternal:true.
  *
  * @param {number} wcId
- * @param {{ fromId: (id: number) => any, chromeContents?: any, allowInternal?: boolean }} deps
+ * @param {{ fromId: (id: number) => any, chromeContents?: any, allowInternal?: boolean, markOperatorNavigation?: (wcId: number) => void }} deps
  * @returns {void}
  */
 function goBack(wcId, deps) {
@@ -79,6 +80,7 @@ function goBack(wcId, deps) {
   if (isInternalContents(wc)) {
     throw new Error('automation: goBack — internal-session excluded');
   }
+  deps.markOperatorNavigation?.(wcId);
   return wc.navigationHistory.goBack();
 }
 
@@ -91,7 +93,7 @@ function goBack(wcId, deps) {
  * even under admin's allowInternal:true.
  *
  * @param {number} wcId
- * @param {{ fromId: (id: number) => any, chromeContents?: any, allowInternal?: boolean }} deps
+ * @param {{ fromId: (id: number) => any, chromeContents?: any, allowInternal?: boolean, markOperatorNavigation?: (wcId: number) => void }} deps
  * @returns {void}
  */
 function goForward(wcId, deps) {
@@ -99,6 +101,7 @@ function goForward(wcId, deps) {
   if (isInternalContents(wc)) {
     throw new Error('automation: goForward — internal-session excluded');
   }
+  deps.markOperatorNavigation?.(wcId);
   return wc.navigationHistory.goForward();
 }
 
@@ -109,7 +112,7 @@ function goForward(wcId, deps) {
  * even under admin's allowInternal:true.
  *
  * @param {number} wcId
- * @param {{ fromId: (id: number) => any, chromeContents?: any, allowInternal?: boolean }} deps
+ * @param {{ fromId: (id: number) => any, chromeContents?: any, allowInternal?: boolean, markOperatorNavigation?: (wcId: number) => void }} deps
  * @param {{ ignoreCache?: boolean }} [opts]  `ignoreCache === true` (strictly) bypasses the HTTP cache
  * @returns {void}
  */
@@ -118,6 +121,7 @@ function reload(wcId, deps, opts) {
   if (isInternalContents(wc)) {
     throw new Error('automation: reload — internal-session excluded');
   }
+  deps.markOperatorNavigation?.(wcId);
   return opts && opts.ignoreCache === true ? wc.reloadIgnoringCache() : wc.reload();
 }
 

@@ -3,6 +3,7 @@
 
 const { refusedThirdPartySetCookie } = require('./third-party-cookies');
 const { stripAppToken } = require('./user-agent');
+const { rewritePdfResponse } = require('./pdf-open-policy');
 
 // Positive allowlist: only permissions listed here are granted; everything
 // else — including permission strings that don't exist yet — is denied by
@@ -72,6 +73,10 @@ function createSessionRuntime(deps) {
     // Squawk 0169: injected app identity for the UA app-token strip (absent -> no-op).
     getAppName,
     getAppVersion,
+    // Mission 26 Flight 1 (DD2, DD7a, DD12): the PDF header rewrite and its left-as-download marks. BOTH are
+    // optional and fail closed: absent either, nothing is rewritten and nothing is marked (today's behavior).
+    isWebGuestWcId,
+    downloadMarkers,
     logger
   } = deps;
 
@@ -255,7 +260,22 @@ function createSessionRuntime(deps) {
           // Privacy accounting must never break traffic.
         }
       }
-      callback({ responseHeaders: headers });
+      // Mission 26 Flight 1 (DD2): a top-level GET PDF the server marked as an attachment (or sent as generic
+      // binary with a .pdf name) is shown in the viewer. A PDF-like response left alone (a form post, a subframe)
+      // is marked so `will-download` can tell it from a `download` link. A policy fault must never break traffic.
+      let responseHeaders = headers;
+      if (typeof isWebGuestWcId === 'function' && downloadMarkers) {
+        try {
+          const rewrite = rewritePdfResponse(details, headers, { isWebGuestWcId });
+          if (rewrite) {
+            if (rewrite.headers) responseHeaders = rewrite.headers;
+            if (rewrite.mark) downloadMarkers.markLeftAsDownload(details.webContentsId, details.url);
+          }
+        } catch {
+          responseHeaders = headers;
+        }
+      }
+      callback({ responseHeaders });
     });
 
     const permissionGranted = (/** @type {string} */ permission) =>

@@ -287,6 +287,16 @@ under automation*.
 lock` (or `deferred=key-surfacing`) when a power event reaches an unlocked vault. `suspend` cannot be
 raised on WSL; Linux has no screen-lock event.
 
+### `GOLDFINCH_DOWNLOAD_TRACE`
+
+Opt-in trace of the download policy (`src/main/pdf-open-policy.js`, wired in `register-download-ipc.js`; Mission 26 F1 leg `pdf-links-open`). OFF by default; dev diagnostics only.
+
+```bash
+GOLDFINCH_DOWNLOAD_TRACE=1 npm run dev:automation
+```
+
+Prints ONE stdout line per download: `[download] decision=<save|block|divert> reason=<code>` (reasons: `pending-media`, `not-web-guest`, `gesture-unknown`, `no-click-page`, `no-click-opened-tab`, `no-click-unmarked-load`, `left-as-download`, `not-http`, `not-pdf`, `already-showing`, `cross-origin-frame`, `loop-guard`, `pdf-link`). Never a URL, file name or argument. A blocked download is otherwise silent by operator ruling, so this line is the only observable of a block (behavior spec `web-compat-pdf` step 9).
+
 ### `GOLDFINCH_FOCUS_TRACE`
 
 Opt-in trace of the main-side keyboard reclaim (`src/main/reclaim-chrome-focus.js`, sortie 11 leg

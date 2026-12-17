@@ -20,6 +20,7 @@ const PDF_VIEWER_EXTENSION_ID = 'mhjfbmdgcfjbbpaeojofohoefgiehjai';
 const { onWindowClosed } = require('./window-factory');
 const { isBurnerPartition } = require('../shared/burner');
 const { handleRevealInputEvent } = require('./reveal-gate');
+const { ACTIVATION_WINDOW_MS } = require('./pdf-open-policy');
 const { isOperatorInput } = require('./automation/injected-input');
 // Mission 20 Flight 1 (DD2/DD4): the shared classification predicates and the
 // entry-URL substitution helper — both Electron-free, both required at the
@@ -161,6 +162,10 @@ function createGuestWiring(deps) {
     // main-frame commit and when the contents is destroyed - for WEB and INTERNAL tabs alike (the mark
     // matters on internal pages, where the bridge lives). Optional: an offline harness omits it.
     documentMarks,
+    // Mission 26 Flight 1 (DD14): the download policy's marker store (`download-markers.js`, built once in
+    // main.js). Here it holds each guest's last real activation input and the page-open FIFO. Optional:
+    // absent -> nothing recorded (an offline harness is unaffected).
+    downloadMarkers,
     logger
   } = deps;
 
@@ -247,6 +252,26 @@ function createGuestWiring(deps) {
     // reopen the race the latch closes — keep this assignment first and synchronous.
     contents.__goldfinchNavGuarded = true;
 
+    // Mission 26 Flight 1 (DD14): witness the guest's last ACTIVATION input - a mouse press, or a key down that
+    // is not auto-repeat - so a tab or popup this page opens can be stamped "opened by a click" (a clicked
+    // `target=_blank` / `window.open` download reports no gesture on the new contents, Leg 1 rows 14-16).
+    // Automation-injected input COUNTS (Chromium treats `sendInputEvent` as activation too), so there is
+    // deliberately no `isOperatorInput` filter here; this is not the vault's witness. `wireGuestContents` runs
+    // for every tab and every popup. Every other event (every mouse move) returns on the first line.
+    const contentsWcId = contents.id;
+    if (downloadMarkers) {
+      contents.on('input-event', (_event, input) => {
+        const type = input && input.type;
+        if (type !== 'mouseDown' && type !== 'rawKeyDown' && type !== 'keyDown') return;
+        if (type !== 'mouseDown' && Array.isArray(input.modifiers) && input.modifiers.includes('isautorepeat')) return;
+        downloadMarkers.noteActivation(contentsWcId);
+      });
+      contents.once('destroyed', () => downloadMarkers.forgetActivation(contentsWcId));
+    }
+    const openedByClick = () =>
+      downloadMarkers ? downloadMarkers.wasActivatedWithin(contentsWcId, ACTIVATION_WINDOW_MS) : false;
+    let popupOpenedByClick = false;
+
     // M14 F2 L1 (flight DD1/DD3, human-ruled Option B): the window-open ruling.
     // Qualifying popup requests (DD3 predicate above) return allow+override —
     // the return deliberately carries NO adopt hook (DD2 pin, source-scanned:
@@ -267,6 +292,7 @@ function createGuestWiring(deps) {
           isInternalOpener: !!contents.session?.__goldfinchInternal
         });
       if (qualifies) {
+        popupOpenedByClick = openedByClick();
         return {
           action: 'allow',
           overrideBrowserWindowOptions: {
@@ -296,11 +322,13 @@ function createGuestWiring(deps) {
         // misses by construction — popups are not in tabViews) with the
         // partition captured at register time. Dead owner → plain deny.
         const chrome = owner && !owner.chromeView.webContents.isDestroyed() ? owner.chromeView.webContents : null;
+        downloadMarkers?.pushPageOpen(url, openedByClick());
         chrome?.send('open-tab', { url, openerPartition: popupEntry.partition });
         return { action: 'deny' };
       }
       const rec = registry.getWindowForGuest(contents.id);
       const openerPartition = rec ? rec.tabViews.get(contents.id)?.partition : undefined;
+      downloadMarkers?.pushPageOpen(url, openedByClick());
       chromeForTab(contents.id)?.send('open-tab', { url, openerPartition });
       return { action: 'deny' };
     });
@@ -407,7 +435,9 @@ function createGuestWiring(deps) {
         openerWcId: contents.id,
         openerRecord,
         partition,
-        win
+        win,
+        // Mission 26 Flight 1 (DD14): the stamp a download in this popup's first load is judged by.
+        ...(downloadMarkers ? { pageOpened: { clicked: popupOpenedByClick } } : {})
       });
 
       // Slim popup event variant (deliberately NOT wireTabViewEvents — there
@@ -880,6 +910,10 @@ function createGuestWiring(deps) {
         // Leg `admin-reach`: the script that was evaluated in the previous document, and everything the
         // operator confirmed for it, died with that document.
         documentMarks?.onCommit(wcId);
+        // Mission 26 Flight 1 (DD16): an operator-navigation mark is for a navigation that ENDS in a download
+        // (no commit); a commit means it was spent on a page, so a later page-started history / reload
+        // navigation can never borrow it.
+        downloadMarkers?.clearOperatorNavigation(wcId);
         const gestureOffers = vaultHuman?.()?.captureRelease(wcId) || [];
         // Sortie 06 Leg 1 (DD5/AC12): the offer carries its tab's `wcId`, and is sent ONLY
         // while that tab is its window's ACTIVE tab; otherwise the held capture is dropped

@@ -117,6 +117,7 @@ const { createTearoffOverlayManager } = require('./tearoff-overlay-manager');
 const { createWindowFactory } = require('./window-factory');
 const { createGuestWiring } = require('./guest-wiring');
 const { createPopupRegistry } = require('./popup-registry');
+const { createDownloadMarkers } = require('./download-markers');
 const { createHtmlFullscreen } = require('./html-fullscreen');
 const { createAuthChallenges } = require('./auth-challenges');
 const { createCertTrust, keyFor } = require('./cert-trust');
@@ -917,6 +918,9 @@ async function startMcpServerInstance() {
         // Leg `automation-input` (DD4): the shared injected-input counts. MUST be present at BOTH production
         // createEngine sites (grep-pinned): an omitted store silently injects unbracketed.
         injectedInput,
+        // Mission 26 Flight 1 (DD16): navigate / goBack / goForward / reload mark the tab as operator-navigated
+        // for the download policy. MUST be present at BOTH production createEngine sites (grep-pinned).
+        markOperatorNavigation: (wcId) => downloadMarkers.markOperatorNavigation(wcId),
         // F7 DD6 (recon S1): owner routing + the window raise for activateTab. Without
         // BOTH, activateTab silently falls back to the pre-F7 last-focused dispatch —
         // a forgotten injection restores S1 with NO test failure anywhere, which is why
@@ -1172,6 +1176,27 @@ const popupRegistry = createPopupRegistry({
   logger: console
 });
 
+// Mission 26 Flight 1 (DD3, DD7a, DD11, DD12, DD14, DD16): the PDF / download policy's shared in-memory
+// store and the two facts it reads. All three are constructed HERE, once, BEFORE `createGuestWiring(`, and
+// handed to every consumer; `download-policy-wiring-invariant.test.js` pins that `isWebGuestWcId` and
+// `downloadMarkers` reach `registerDownloadIpc` AND `createSessionRuntime` (an absent predicate makes the
+// block inert: rule 2 saves).
+const downloadMarkers = createDownloadMarkers({ now: () => Date.now() });
+// "A web tab or popup guest": a `tabViews` entry that is NOT trusted (internal tabs are), or a registered
+// popup. Anything else - the chrome, the overlays, an internal tab, an unknown or non-number id - is false.
+const isWebGuestWcId = (id) => {
+  if (typeof id !== 'number') return false;
+  const entry = registry.getWindowForGuest(id)?.tabViews.get(id);
+  return (entry != null && entry.trusted === false) || popupRegistry.isPopupWcId(id);
+};
+// The DD14 page-open stamp of a tab (its `tabViews` entry) or popup (its registry entry); `null` = none.
+const pageOpenStampOf = (id) => {
+  if (typeof id !== 'number') return null;
+  const tab = registry.getWindowForGuest(id)?.tabViews.get(id);
+  return tab?.pageOpened ?? popupRegistry.getByWcId(id)?.pageOpened ?? null;
+};
+const downloadTrace = process.env.GOLDFINCH_DOWNLOAD_TRACE === '1' ? (line) => console.log(line) : () => {};
+
 // Mission 20 Flight 2 Leg 2 (DD1/DD2): the certificate-error trust decision —
 // answers the engine at once, remembers per-jar/per-host:port/per-fingerprint
 // overrides in memory only (never persisted). Electron-free, offline-tested;
@@ -1303,6 +1328,7 @@ const { wireGuestContents, wireTabViewEvents } = createGuestWiring({
   // M14 F2 L1: popup adoption — the registry plus the same web preload path
   // the tab web branch injects (registerTabIpc's webPreloadPath below).
   popupRegistry,
+  downloadMarkers,
   webPreloadPath: path.join(__dirname, '..', 'preload', 'webview-preload.bundle.js'),
   // M14 F2 L2 (DD1f): the SAME cancel seam the popup registry holds — the
   // popup teardown path (self-close / direct destroy) resolve-cancels through
@@ -1380,6 +1406,11 @@ const { wireDownloadHandler, noteSessionPartition } = registerDownloadIpc({
   partitionFromStoragePath,
   isPartitionLive: (partition) => isPartitionLive(partition),
   revealGate,
+  isWebGuestWcId,
+  downloadMarkers,
+  isSafeTabUrl,
+  pageOpenStampOf,
+  trace: downloadTrace,
   now: () => Date.now(),
   logger: console
 });
@@ -1501,6 +1532,7 @@ const { rerollSeed } = registerBrowserIpc({
   gestureWitness,
   mediaProxyTokens,
   popupRegistry,
+  downloadMarkers,
   random: Math.random,
   logger: console
 });
@@ -1575,6 +1607,7 @@ registerTabIpc({
   getTabContents,
   popupRegistry,
   noteSessionPartition,
+  downloadMarkers,
   schedule: setTimeout,
   cancelScheduled: clearTimeout,
   scheduleSnapshot: scheduleSessionSnapshot,
@@ -1852,6 +1885,7 @@ registerOverlayIpc({
   certTrust,
   keyFor,
   getTabContents,
+  downloadMarkers,
   isSafeTabUrl
 });
 
@@ -2165,6 +2199,9 @@ const sessionRuntime = createSessionRuntime({
   isolateEffective,
   chromeForTab,
   schedule: setTimeout,
+  // Mission 26 Flight 1 (DD2, DD12): the PDF header rewrite's guest predicate and mark store.
+  isWebGuestWcId,
+  downloadMarkers,
   // Mission 20 Flight 2 Leg 2 (DD6): installed on every web session's
   // setCertificateVerifyProc, beside applyShields.
   certObserver,
@@ -2305,6 +2342,7 @@ registerAppLifecycle({
   gate,
   markScripted: (wc) => documentMarks.markScripted(wc.id),
   injectedInput,
+  markOperatorNavigation: (wcId) => downloadMarkers.markOperatorNavigation(wcId),
   startVaultPowerLock: () => vaultPowerLock.register(),
   startUpdateCheck: () => updateChecker.start(settings.get('updateCheckEnabled') === true),
   stopUpdateCheck: () => updateChecker.stop(),

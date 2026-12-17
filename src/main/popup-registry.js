@@ -38,7 +38,8 @@
  *   openerWcId: number,
  *   openerRecord: any,
  *   partition: string | undefined,
- *   win: any
+ *   win: any,
+ *   pageOpened?: { clicked: boolean }
  * }} PopupEntry
  */
 
@@ -52,11 +53,15 @@ function createPopupRegistry({ cancelChallengesForPopup = () => {}, logger = con
   /**
    * Register a popup at `did-create-window` time.
    * @param {number} popupWcId
-   * @param {{ openerWcId: number, openerRecord: any, partition: string | undefined, win: any }} parts
+   * @param {{ openerWcId: number, openerRecord: any, partition: string | undefined, win: any, pageOpened?: { clicked: boolean } }} parts
+   * `pageOpened` (Mission 26 Flight 1, DD14) is the download policy's "a page opened me, by a click or not"
+   * stamp; the entry carries it ONLY when supplied.
    * @returns {PopupEntry}
    */
-  function register(popupWcId, { openerWcId, openerRecord, partition, win }) {
+  function register(popupWcId, { openerWcId, openerRecord, partition, win, pageOpened }) {
+    /** @type {PopupEntry} */
     const entry = { popupWcId, openerWcId, openerRecord, partition, win };
+    if (pageOpened !== undefined) entry.pageOpened = pageOpened;
     popups.set(popupWcId, entry);
     return entry;
   }

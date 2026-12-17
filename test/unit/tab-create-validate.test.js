@@ -262,3 +262,34 @@ test('sanitizeFpCounts (NF8): fixed key set, non-negative integers, clamped to t
     'no second literal copy of the key set in the preload'
   );
 });
+
+// ---- Mission 26 Flight 1 (leg `pdf-links-open`): `scriptOpened` (DD14) ----------------------------------------
+
+const baseCreate = { url: 'https://a.test/', partition: 'persist:goldfinch', trusted: false };
+
+test('scriptOpened: absent and false are accepted and the result carries no such key', () => {
+  for (const payload of [baseCreate, { ...baseCreate, scriptOpened: false }]) {
+    const out = validateTabCreate(payload, deps);
+    assert.ok(out);
+    assert.equal('scriptOpened' in out, false);
+  }
+});
+
+test('scriptOpened: true is accepted on an untrusted create and carried as exactly true', () => {
+  const out = validateTabCreate({ ...baseCreate, scriptOpened: true }, deps);
+  assert.ok(out);
+  assert.equal(out.scriptOpened, true);
+  assert.equal(out.trusted, false);
+});
+
+test('scriptOpened: anything but an exact boolean refuses the create (a string, an array, an object, a number, null)', () => {
+  for (const bad of ['true', 'false', '', [true], [], {}, { valueOf: () => true }, 1, 0, null]) {
+    assert.equal(validateTabCreate({ ...baseCreate, scriptOpened: bad }, deps), null, JSON.stringify(bad));
+  }
+});
+
+test('scriptOpened: true with trusted: true refuses; false with trusted: true is fine', () => {
+  const internal = { url: 'goldfinch://settings/', trusted: true };
+  assert.equal(validateTabCreate({ ...internal, scriptOpened: true }, deps), null);
+  assert.ok(validateTabCreate({ ...internal, scriptOpened: false }, deps));
+});

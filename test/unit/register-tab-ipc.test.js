@@ -138,7 +138,7 @@ class FakeView {
   }
 }
 
-function setup() {
+function setup(extraDeps = {}) {
   const ipcMain = new FakeIpc();
   const log = [];
   const records = [];
@@ -348,7 +348,8 @@ function setup() {
       const i = timers.indexOf(token);
       if (i >= 0) timers.splice(i, 1);
     },
-    logger: { warn() {}, error() {} }
+    logger: { warn() {}, error() {} },
+    ...extraDeps
   };
   registerTabIpc(deps);
   return {
@@ -2995,4 +2996,281 @@ test('squawk 0178: a tab-set-active inside the carry window still focuses the in
   h.log.length = 0;
   squawk0178Switch(h, record, 102);
   assert.equal(squawk0178Focuses(h, 102).length, 1);
+});
+
+// ---- Mission 26 Flight 1 (leg `pdf-links-open`): DD14 stamp and DD16 operator-navigation mark ----------------------
+
+const { createDownloadMarkers: createMarkersForTabIpc } = require('../../src/main/download-markers');
+
+test('DD16: each of the six tab-navigate verbs writes the operator-navigation mark; stop and a refused loadURL do not', () => {
+  const verbs = [
+    ['loadURL', ['https://example.test/']],
+    ['reload', []],
+    ['reloadIgnoringCache', []],
+    ['goBack', []],
+    ['goForward', []],
+    ['kill-reload', []]
+  ];
+  for (const [verb, args] of verbs) {
+    const downloadMarkers = createMarkersForTabIpc();
+    const h = setup({ downloadMarkers });
+    const record = h.makeRecord(1);
+    h.addTab(record, 101, false);
+    assert.equal(downloadMarkers.hasOperatorNavigation(101), false);
+    h.ipcMain.send('tab-navigate', record.chromeView.webContents, { wcId: 101, verb, args });
+    assert.equal(downloadMarkers.hasOperatorNavigation(101), true, verb);
+  }
+  const downloadMarkers = createMarkersForTabIpc();
+  const h = setup({ downloadMarkers });
+  const record = h.makeRecord(1);
+  h.addTab(record, 101, false);
+  h.ipcMain.send('tab-navigate', record.chromeView.webContents, { wcId: 101, verb: 'stop', args: [] });
+  h.ipcMain.send('tab-navigate', record.chromeView.webContents, {
+    wcId: 101,
+    verb: 'loadURL',
+    args: ['javascript:alert(1)']
+  });
+  assert.equal(downloadMarkers.hasOperatorNavigation(101), false, 'stop and a refused address write nothing');
+});
+
+test('DD16: a tab-navigate from a non-owning sender writes no mark', () => {
+  const downloadMarkers = createMarkersForTabIpc();
+  const h = setup({ downloadMarkers });
+  const a = h.makeRecord(1);
+  const b = h.makeRecord(2);
+  h.addTab(a, 101, false);
+  h.ipcMain.send('tab-navigate', b.chromeView.webContents, { wcId: 101, verb: 'reload', args: [] });
+  h.ipcMain.send('tab-navigate', {}, { wcId: 101, verb: 'reload', args: [] });
+  assert.equal(downloadMarkers.hasOperatorNavigation(101), false);
+});
+
+test('DD16: with no marker store the verbs still work', () => {
+  const h = setup();
+  const record = h.makeRecord(1);
+  h.addTab(record, 101, false);
+  h.log.length = 0;
+  h.ipcMain.send('tab-navigate', record.chromeView.webContents, { wcId: 101, verb: 'goBack', args: [] });
+  assert.deepEqual(
+    h.log.filter((x) => x[0] === 'back'),
+    [['back', 101]]
+  );
+});
+
+test('DD14: a scriptOpened tab-create takes one FIFO entry and stamps the tabViews entry; no flag, no stamp', async () => {
+  const downloadMarkers = createMarkersForTabIpc();
+  const h = setup({ downloadMarkers });
+  const source = h.makeRecord(1);
+  const chrome = source.chromeView.webContents;
+  const url = 'https://opened.test/file';
+  downloadMarkers.pushPageOpen(url, true);
+  const stamped = await h.ipcMain.invoke('tab-create', chrome, {
+    url,
+    partition: 'persist:jar-a',
+    trusted: false,
+    scriptOpened: true
+  });
+  assert.deepEqual(source.tabViews.get(stamped).pageOpened, { clicked: true });
+  // an empty FIFO stamps UNCLICKED (fail closed)
+  const empty = await h.ipcMain.invoke('tab-create', chrome, {
+    url,
+    partition: 'persist:jar-a',
+    trusted: false,
+    scriptOpened: true
+  });
+  assert.deepEqual(source.tabViews.get(empty).pageOpened, { clicked: false });
+  // a create without the flag is not stamped, and does not consume an entry
+  downloadMarkers.pushPageOpen(url, true);
+  const plain = await h.ipcMain.invoke('tab-create', chrome, { url, partition: 'persist:jar-a', trusted: false });
+  assert.equal('pageOpened' in source.tabViews.get(plain), false);
+  assert.deepEqual(downloadMarkers.shiftPageOpen(url), { clicked: true }, 'the entry is still there');
+  // scriptOpened: "true" (a string) refuses the create
+  assert.equal(
+    await h.ipcMain.invoke('tab-create', chrome, {
+      url,
+      partition: 'persist:jar-a',
+      trusted: false,
+      scriptOpened: 'true'
+    }),
+    null
+  );
+});
+
+test('DD14: a scriptOpened create without a marker store builds the tab with no stamp', async () => {
+  const h = setup();
+  const source = h.makeRecord(1);
+  const id = await h.ipcMain.invoke('tab-create', source.chromeView.webContents, {
+    url: 'https://opened.test/file',
+    partition: 'persist:jar-a',
+    trusted: false,
+    scriptOpened: true
+  });
+  assert.equal('pageOpened' in source.tabViews.get(id), false);
+});
+
+// ---- Mission 26 Flight 1: the stamp END TO END, from its own trigger (not a prebuilt fact) ----------------------
+//
+// guest `input-event` (or none) -> that guest's REAL `setWindowOpenHandler` with `details.url` -> the REAL page-open
+// store -> `tab-create` with the payload the chrome would send (`scriptOpened: true`) -> a `will-download` for the
+// NEW contents through the REAL registrar, whose `getURLChain()` is spelled independently of the opener's URL.
+
+test('DD14 end to end: clicked window open -> save; unclicked -> block; a second unclicked open of the same URL -> block', async () => {
+  const { createGuestWiring } = require('../../src/main/guest-wiring');
+  const { createPopupRegistry } = require('../../src/main/popup-registry');
+  const { registerDownloadIpc } = require('../../src/main/register-download-ipc');
+  const { makeTestRevealGate } = require('../helpers/reveal-gate-fixture');
+  const { isSafeTabUrl } = require('../../src/shared/url-safety');
+  const path = require('node:path');
+
+  const clock = { t: 1_000_000 };
+  const downloadMarkers = createMarkersForTabIpc({ now: () => clock.t });
+  const h = setup({ downloadMarkers });
+  const source = h.makeRecord(1);
+  const chrome = source.chromeView.webContents;
+  h.addTab(source, 90, false);
+  const opener = Object.assign(new EventEmitter(), {
+    id: 90,
+    session: {},
+    openHandler: null,
+    setWindowOpenHandler(fn) {
+      this.openHandler = fn;
+    },
+    isDestroyed: () => false
+  });
+  const popupRegistry = createPopupRegistry();
+  const pushed = [];
+  const wiring = createGuestWiring({
+    registry: h.registry,
+    chromeForTab: () => ({ send: (channel, payload) => pushed.push([channel, payload]), focus() {} }),
+    popupRegistry,
+    isSafeTabUrl,
+    isInternalPageUrl: () => false,
+    isInternalContents: () => false,
+    downloadMarkers,
+    logger: { warn() {} }
+  });
+  wiring.wireGuestContents(opener);
+
+  // The opener page calls window.open(url) as a tab (foreground-tab, no features).
+  const OPEN_URL = 'https://opened.example/export';
+  const openDetails = { url: OPEN_URL, frameName: '', features: '', disposition: 'foreground-tab' };
+
+  // main.js's own pageOpenStampOf, verbatim shape.
+  const pageOpenStampOf = (id) => {
+    const tab = h.registry.getWindowForGuest(id)?.tabViews.get(id);
+    return tab?.pageOpened ?? popupRegistry.getByWcId(id)?.pageOpened ?? null;
+  };
+
+  // The real registrar over the real store.
+  const traces = [];
+  const effects = [];
+  const ipcMain = { handle() {}, on() {} };
+  const { wireDownloadHandler } = registerDownloadIpc({
+    ipcMain,
+    gate: makeTestGate({ ipcMain, registry: h.registry }),
+    registry: h.registry,
+    getTabContents: () => null,
+    path,
+    fs: { existsSync: () => false },
+    sanitizeFilename: (n) => n,
+    isWithinDir: () => true,
+    dialog: {},
+    shell: {},
+    getDownloadsPath: () => '/downloads',
+    getDownloadsManager: () => ({ register: () => 1, update() {}, finalize() {}, listAll: () => [] }),
+    buildRegisterRecord: () => ({}),
+    buildProgressPayload: () => ({}),
+    buildDonePayload: () => ({}),
+    broadcast() {},
+    registerInternalHandler() {},
+    sessionFromPartition: () => ({}),
+    getJars: () => [],
+    partitionFromStoragePath: () => null,
+    isPartitionLive: () => false,
+    revealGate: makeTestRevealGate().gate,
+    isWebGuestWcId: (id) => h.registry.getWindowForGuest(id)?.tabViews.get(id)?.trusted === false,
+    downloadMarkers,
+    isSafeTabUrl,
+    pageOpenStampOf,
+    trace: (line) => traces.push(line),
+    now: () => 1000,
+    logger: { warn() {} }
+  });
+  const sess = {
+    listeners: new Map(),
+    on(name, fn) {
+      this.listeners.set(name, fn);
+    }
+  };
+  wireDownloadHandler(sess);
+
+  // One round: the page opens OPEN_URL, the chrome creates the tab, the new tab's FIRST load is a text attachment.
+  async function round({ click }) {
+    pushed.length = 0;
+    if (click) opener.emit('input-event', {}, { type: 'mouseDown' });
+    clock.t += 1000;
+    assert.deepEqual(opener.openHandler(openDetails), { action: 'deny' });
+    const [channel, payload] = pushed.find((p) => p[0] === 'open-tab');
+    assert.equal(channel, 'open-tab');
+    // The chrome's onOpenTab -> createTab(..., { scriptOpened: true }) -> tabCreate payload.
+    const wcId = await h.ipcMain.invoke('tab-create', chrome, {
+      url: payload.url,
+      partition: 'persist:jar-a',
+      trusted: false,
+      scriptOpened: true
+    });
+    const contents = source.tabViews.get(wcId).view.webContents;
+    contents.url = ''; // nothing committed yet
+    const effectsBefore = effects.length;
+    const event = {
+      prevented: false,
+      preventDefault() {
+        this.prevented = true;
+      }
+    };
+    // Built independently of OPEN_URL: default port spelled out, trailing path kept.
+    const chain = ['https://opened.example:443/export'];
+    const item = {
+      getURL: () => chain.at(-1),
+      getURLChain: () => chain,
+      getFilename: () => 'export.txt',
+      getMimeType: () => 'text/plain',
+      getContentDisposition: () => 'attachment; filename="export.txt"',
+      hasUserGesture: () => false, // Leg 1 rows 14-16: the new contents never reports the click
+      getInitiatorOrigin: () => '',
+      setSavePath: (p) => effects.push(['setSavePath', p]),
+      on() {},
+      once() {}
+    };
+    sess.listeners.get('will-download')(event, item, contents);
+    return { prevented: event.prevented, saved: effects.length > effectsBefore };
+  }
+
+  assert.deepEqual(await round({ click: true }), { prevented: false, saved: true }, 'clicked -> save');
+  clock.t += 6000; // the click has aged out of the 5 s window
+  assert.deepEqual(await round({ click: false }), { prevented: true, saved: false }, 'unclicked -> block');
+  assert.deepEqual(
+    await round({ click: false }),
+    { prevented: true, saved: false },
+    'a second unclicked open of the same URL -> block'
+  );
+  assert.deepEqual(traces, [
+    '[download] decision=save reason=not-pdf',
+    '[download] decision=block reason=no-click-opened-tab',
+    '[download] decision=block reason=no-click-opened-tab'
+  ]);
+});
+
+test('DD14 end to end: an internal-open-tab-in-jar open (clicked: true) stamps the tab clicked, so its download saves', async () => {
+  const downloadMarkers = createMarkersForTabIpc();
+  const h = setup({ downloadMarkers });
+  const source = h.makeRecord(1);
+  const url = 'https://example.com/jars-page-open';
+  downloadMarkers.pushPageOpen(url, true); // register-browser-ipc.js's push, before its open-tab send
+  const wcId = await h.ipcMain.invoke('tab-create', source.chromeView.webContents, {
+    url,
+    partition: 'persist:jar-a',
+    trusted: false,
+    scriptOpened: true
+  });
+  assert.deepEqual(source.tabViews.get(wcId).pageOpened, { clicked: true });
 });

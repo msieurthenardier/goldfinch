@@ -191,6 +191,7 @@ function makeHarness(options = {}) {
     // M14 F2 L1 (DD1d): popup registry for the guest-window-close popup path —
     // optional (offline suites that omit it exercise the optional-chain).
     popupRegistry: options.popupRegistry,
+    ...(options.downloadMarkers ? { downloadMarkers: options.downloadMarkers } : {}),
     random: options.random || (() => 0.5),
     logger: { warn: (...args) => events.push(['warn', ...args]) }
   });
@@ -1467,4 +1468,38 @@ test("privacy-clear-cookies: another window's chrome and a page sender are refus
   });
   assert.deepEqual(await c.h.handlers.get('privacy-clear-cookies')(guestEvent(5), payload), { removed: 0 });
   assert.deepEqual(c.h.removed, []);
+});
+
+// ---- Mission 26 Flight 1 (DD14): the jars page's own open pushes a CLICKED page-open entry ----------------------
+
+test('internal-open-tab-in-jar pushes { clicked: true } onto the page-open FIFO before the open-tab send', async () => {
+  const { createDownloadMarkers } = require('../../src/main/download-markers');
+  const downloadMarkers = createDownloadMarkers();
+  const order = [];
+  const real = downloadMarkers.pushPageOpen;
+  downloadMarkers.pushPageOpen = (...args) => {
+    order.push('push');
+    return real(...args);
+  };
+  const h = makeHarness({ downloadMarkers });
+  const url = 'https://example.com/from-jars-page';
+  const before = h.events.length;
+  assert.deepEqual(await h.internal.get('internal-open-tab-in-jar')({}, { jarId: 'personal', url }), { ok: true });
+  assert.deepEqual(order, ['push']);
+  assert.ok(h.events.slice(before).some((e) => e[0] === 'chrome-send' && e[1] === 'open-tab'));
+  assert.deepEqual(downloadMarkers.shiftPageOpen(url), { clicked: true });
+  // a refused open pushes nothing
+  await h.internal.get('internal-open-tab-in-jar')({}, { jarId: 'personal', url: 'javascript:bad' });
+  assert.deepEqual(downloadMarkers.shiftPageOpen('javascript:bad'), { clicked: false });
+  assert.deepEqual(order, ['push']);
+});
+
+test('internal-open-tab-in-jar without a marker store still opens the tab', async () => {
+  const h = makeHarness();
+  assert.deepEqual(
+    await h.internal.get('internal-open-tab-in-jar')({}, { jarId: 'personal', url: 'https://example.com/x' }),
+    {
+      ok: true
+    }
+  );
 });

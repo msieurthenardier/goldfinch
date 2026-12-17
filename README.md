@@ -67,8 +67,11 @@ SmartScreen and macOS Gatekeeper will still warn.
   Goldfinch's own sign-in sheet (showing the site's host and realm; Cancel
   shows the site's error page instead). Sites that request a **client
   certificate** show a chooser listing your certificates, with a "Continue
-  without a certificate" option. **PDFs render inline** in the tab with the
-  built-in viewer — links that force a download still download. **OAuth-style
+  without a certificate" option. **PDFs open in the tab** with the
+  built-in viewer — including ones a server marks as a download and links with a
+  `download` attribute (a copy is not saved; use the viewer's Save button). A page
+  that starts a download of its own accord, without a click, is blocked silently;
+  downloads you start (a click, the address bar, the media panel) still save. **OAuth-style
   popups work**: a sized/named `window.open` opens a real floating popup
   window in the opener's cookie jar with a live `window.opener` handle —
   sign-in result delivery and popup self-close included. A navigation that

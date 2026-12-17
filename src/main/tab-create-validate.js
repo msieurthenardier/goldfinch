@@ -41,14 +41,18 @@ function isAdmissibleTabPartition(partition, jarsList) {
  *   isInternalPageUrl: (url: unknown) => boolean,
  *   jarsList: ReadonlyArray<{ partition?: unknown }>
  * }} deps
- * @returns {{ url: string, partition: string | undefined, trusted: boolean,
+ * @returns {{ url: string, partition: string | undefined, trusted: boolean, scriptOpened?: true,
  *   restoreHistory: { entries: any[], index: number } | null } | null}
  */
 function validateTabCreate(payload, { isSafeTabUrl, isInternalPageUrl, jarsList }) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
-  const { url, partition, trusted, restoreHistory } = payload;
+  const { url, partition, trusted, restoreHistory, scriptOpened } = payload;
   // Exactly true / false: a truthy string must never select the internal branch.
   if (trusted !== true && trusted !== false) return null;
+  // Mission 26 Flight 1 (DD14): `scriptOpened` (the chrome says a page opened this tab) is absent, true or false -
+  // anything else refuses the create, and it never goes with a trusted create.
+  if (scriptOpened !== undefined && scriptOpened !== true && scriptOpened !== false) return null;
+  if (scriptOpened === true && trusted) return null;
   if (typeof url !== 'string' || url === '') return null;
 
   if (trusted) {
@@ -86,7 +90,13 @@ function validateTabCreate(payload, { isSafeTabUrl, isInternalPageUrl, jarsList 
     }
   }
 
-  return { url, partition: trusted ? undefined : partition, trusted, restoreHistory: restore };
+  return {
+    url,
+    partition: trusted ? undefined : partition,
+    trusted,
+    ...(scriptOpened === true ? { scriptOpened: true } : {}),
+    restoreHistory: restore
+  };
 }
 
 module.exports = { isAdmissibleTabPartition, validateTabCreate, MAX_RESTORE_ENTRIES };

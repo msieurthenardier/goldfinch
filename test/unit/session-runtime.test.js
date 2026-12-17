@@ -94,6 +94,9 @@ function setup(options = {}) {
     certObserver,
     getAppName: () => 'goldfinch',
     getAppVersion: () => '0.18.2',
+    // Mission 26 Flight 1: the PDF rewrite's two optional deps (absent unless a test passes them).
+    ...(options.isWebGuestWcId ? { isWebGuestWcId: options.isWebGuestWcId } : {}),
+    ...(options.downloadMarkers ? { downloadMarkers: options.downloadMarkers } : {}),
     schedule: (fn) => {
       timers.push(fn);
       return timers.length;
@@ -806,4 +809,119 @@ test('leg update-check: the default session listeners leave the update-check req
   assert.deepEqual(headers, { 'User-Agent': 'Goldfinch-update-check' });
   h.flushPrivacy();
   assert.equal(h.chromeSends.length, 0, 'nothing recorded or pushed for a request with no webContents');
+});
+
+// ---- Mission 26 Flight 1: the PDF header rewrite inside the ONE onHeadersReceived listener ----------------
+
+function pdfRig(options = {}) {
+  const marks = [];
+  const downloadMarkers = options.noMarkers
+    ? undefined
+    : { markLeftAsDownload: (wcId, url) => marks.push([wcId, url]) };
+  const h = setup({
+    isolateEffective: true,
+    ...(options.noPredicate ? {} : { isWebGuestWcId: (id) => id === 10 }),
+    ...(downloadMarkers ? { downloadMarkers } : {})
+  });
+  const { session, handlers, counts } = fakeSession(h.log);
+  h.runtime.onSessionCreated(session);
+  handlers.beforeRequest({ webContentsId: 10, resourceType: 'mainFrame', url: 'https://site.test/' }, () => {});
+  const receive = (details) => {
+    let out;
+    handlers.headersReceived(
+      {
+        webContentsId: 10,
+        resourceType: 'mainFrame',
+        method: 'GET',
+        statusCode: 200,
+        url: 'https://site.test/a.pdf',
+        ...details
+      },
+      (v) => {
+        out = v;
+      }
+    );
+    return out;
+  };
+  return { h, counts, receive, marks };
+}
+const ATTACHMENT_PDF = () => ({
+  'Content-Type': ['application/pdf'],
+  'Content-Disposition': ['attachment; filename="a.pdf"']
+});
+
+test('PDF rewrite: still ONE onHeadersReceived listener, and the rewrite runs inside it', () => {
+  const r = pdfRig();
+  assert.equal(r.counts.headersReceived, 1);
+  const out = r.receive({ responseHeaders: ATTACHMENT_PDF() });
+  assert.deepEqual(out.responseHeaders['Content-Disposition'], ['inline; filename="a.pdf"']);
+});
+
+test('PDF rewrite: a non-PDF mainFrame response passes the SAME headers object through', () => {
+  const r = pdfRig();
+  const headers = { 'Content-Type': ['text/plain'], 'Content-Disposition': ['attachment; filename="f.txt"'] };
+  const snapshot = structuredClone(headers);
+  const out = r.receive({ url: 'https://site.test/f.txt', responseHeaders: headers });
+  assert.equal(out.responseHeaders, headers);
+  assert.deepEqual(out.responseHeaders, snapshot);
+});
+
+test('PDF rewrite: a subFrame / POST PDF-like response is marked on (webContentsId, url), headers untouched', () => {
+  const r = pdfRig();
+  const headers = ATTACHMENT_PDF();
+  const sub = r.receive({ resourceType: 'subFrame', responseHeaders: headers });
+  assert.equal(sub.responseHeaders, headers);
+  const post = r.receive({ method: 'POST', url: 'https://site.test/p.pdf', responseHeaders: headers });
+  assert.equal(post.responseHeaders, headers);
+  assert.deepEqual(r.marks, [
+    [10, 'https://site.test/a.pdf'],
+    [10, 'https://site.test/p.pdf']
+  ]);
+});
+
+test('PDF rewrite: with isWebGuestWcId OR the marker store absent, nothing is rewritten or marked', () => {
+  for (const options of [{ noPredicate: true }, { noMarkers: true }]) {
+    const r = pdfRig(options);
+    const headers = ATTACHMENT_PDF();
+    assert.equal(r.receive({ responseHeaders: headers }).responseHeaders, headers);
+    assert.equal(r.receive({ resourceType: 'subFrame', responseHeaders: headers }).responseHeaders, headers);
+    assert.deepEqual(r.marks, []);
+  }
+});
+
+test('PDF rewrite: a contents that is not a web guest is untouched; a policy fault never breaks traffic', () => {
+  const r = pdfRig();
+  const headers = ATTACHMENT_PDF();
+  assert.equal(r.receive({ webContentsId: 99, responseHeaders: headers }).responseHeaders, headers);
+  const boom = setup({
+    isWebGuestWcId: () => {
+      throw new Error('boom');
+    },
+    downloadMarkers: { markLeftAsDownload() {} }
+  });
+  const { session, handlers } = fakeSession(boom.log);
+  boom.runtime.onSessionCreated(session);
+  let out;
+  const h2 = ATTACHMENT_PDF();
+  handlers.headersReceived(
+    {
+      webContentsId: 10,
+      resourceType: 'mainFrame',
+      method: 'GET',
+      statusCode: 200,
+      url: 'https://s.test/a.pdf',
+      responseHeaders: h2
+    },
+    (v) => {
+      out = v;
+    }
+  );
+  assert.equal(out.responseHeaders, h2);
+});
+
+test('PDF rewrite: the third-party Set-Cookie accounting still runs before it (a rewritten subFrame-free response keeps its cookies)', () => {
+  const r = pdfRig();
+  const headers = { ...ATTACHMENT_PDF(), 'Set-Cookie': ['a=1; Secure'] };
+  const out = r.receive({ responseHeaders: headers });
+  assert.deepEqual(out.responseHeaders['Set-Cookie'], ['a=1; Secure']);
 });

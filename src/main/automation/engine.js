@@ -24,7 +24,7 @@ const find = require('./find');
  *   F7 DD3: takes an OPTIONAL windowId — omitted → the last-focused record (the
  *   pre-F7 contract every existing caller relies on); supplied → that window's
  *   chrome, or null when the id names no registered window.
- * @param {{ allowInternal?: boolean, getDownloads?: (() => any) | null, grabWindow?: ((windowId?: number) => Promise<string|null>) | null, listWindows?: (() => Array<{ windowId: number, chrome: any, booted: boolean, ownsTab: (wcId: number) => boolean }>) | null, listPopups?: (() => any[]) | null, enumerateWindows?: (() => any[]) | null, isTabViewWcId?: ((id: number) => boolean) | null, isPopupWcId?: ((id: number) => boolean) | null, isChromeContents?: ((wc: any) => boolean) | null, isSheetContents?: ((wc: any) => boolean) | null, isSavePromptContents?: ((wc: any) => boolean) | null, sheetMenuFor?: ((wc: any) => ({ menuType: string, token: number } | null)) | null, markScripted?: ((wc: any) => void) | null, chromeForTab?: ((id: number) => any) | null, raiseWindowForTab?: ((id: number) => void) | null, getHistoryReads?: ({ listRecent: (jarId: string, opts: any) => any, search: (jarId: string, query: string, opts: any) => any }) | null, isKnownJar?: ((jarId: string) => boolean) | null, injectedInput?: { begin: Function } | null, jarTier?: boolean }} [opts]
+ * @param {{ allowInternal?: boolean, getDownloads?: (() => any) | null, grabWindow?: ((windowId?: number) => Promise<string|null>) | null, listWindows?: (() => Array<{ windowId: number, chrome: any, booted: boolean, ownsTab: (wcId: number) => boolean }>) | null, listPopups?: (() => any[]) | null, enumerateWindows?: (() => any[]) | null, isTabViewWcId?: ((id: number) => boolean) | null, isPopupWcId?: ((id: number) => boolean) | null, isChromeContents?: ((wc: any) => boolean) | null, isSheetContents?: ((wc: any) => boolean) | null, isSavePromptContents?: ((wc: any) => boolean) | null, sheetMenuFor?: ((wc: any) => ({ menuType: string, token: number } | null)) | null, markScripted?: ((wc: any) => void) | null, markOperatorNavigation?: ((wcId: number) => void) | null, chromeForTab?: ((id: number) => any) | null, raiseWindowForTab?: ((id: number) => void) | null, getHistoryReads?: ({ listRecent: (jarId: string, opts: any) => any, search: (jarId: string, query: string, opts: any) => any }) | null, isKnownJar?: ((jarId: string) => boolean) | null, injectedInput?: { begin: Function } | null, jarTier?: boolean }} [opts]
  *   allowInternal — one of admin's TWO relaxations (DD6 / Leg 2 + M05 F8 DD8):
  *   when true, deps carry allowInternal so resolveContents (a) lets the internal
  *   goldfinch://settings session through AND (b) skips the non-tab-contents
@@ -132,6 +132,7 @@ function createEngine(
     isSavePromptContents = null,
     sheetMenuFor = null,
     markScripted = null,
+    markOperatorNavigation = null,
     chromeForTab = null,
     raiseWindowForTab = null,
     getHistoryReads = null,
@@ -218,6 +219,10 @@ function createEngine(
       // them) AFTER resolve and BEFORE the script runs, so a timer a script arms is still attributed.
       // Same conditional-spread idiom; grep-pinned at BOTH production createEngine sites.
       ...(typeof markScripted === 'function' ? { markScripted } : {}),
+      // Mission 26 Flight 1 (DD16): navigate / goBack / goForward / reload record an operator-navigation mark so
+      // the download policy does not block the download they cause. Same conditional-spread idiom; grep-pinned
+      // at BOTH production createEngine sites.
+      ...(typeof markOperatorNavigation === 'function' ? { markOperatorNavigation } : {}),
       // Leg `automation-input` (DD4): the injected-input counts + the jar-tier flag, same conditional-spread idiom.
       ...(injectedInput && typeof injectedInput.begin === 'function' ? { injectedInput } : {}),
       ...(jarTier === true ? { jarTier: true } : {}),
