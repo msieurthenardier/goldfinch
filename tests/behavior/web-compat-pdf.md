@@ -3,7 +3,7 @@
 **Slug**: `web-compat-pdf`
 **Status**: active
 **Created**: 2026-07-27
-**Last Run**: 2026-10-06-13-24-48 (pass, 6/6, batched, first run; steps 1/5/6 pass on intent, see the run log for limits and recommended amendments). Rewritten 2026-12-17 (Mission 26 Flight 1, leg `pdf-links-open`); not yet run in its new form.
+**Last Run**: 2026-12-17-14-32-10 (pass, 18/18, live, first run in its Mission 26 form; the Validator's recommended amendments are in the run log). Earlier: 2026-10-06-13-24-48 (pass, 6/6, pre-Mission 26 form).
 
 ## Intent
 

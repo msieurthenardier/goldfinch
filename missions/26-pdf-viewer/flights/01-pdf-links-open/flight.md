@@ -1,13 +1,13 @@
 # Flight: PDF Links Open in the Tab
 
-**Status**: in-flight
+**Status**: landed
 **Mission**: [PDFs Open in Goldfinch](../../mission.md)
 
 ## Contributing to Criteria
 
-- [ ] Following a link to a PDF opens it in the tab whether the server marked it viewable, marked it as an attachment, sent it as generic binary with a `.pdf` name, or the link asked to download it (a form-posted download and an in-page `blob:`/`data:` PDF keep saving); no copy lands in the downloads folder unless the operator saves it.
-- [ ] From a PDF open in a tab, the operator can still save it to disk, and every other download the operator starts with a click — non-PDF files, the media panel's download, a download's Retry, the update installer — saves exactly as it does today. *(The viewer's Save click itself is `[by-eye]` — carried to the Flight 2 HAT, see Verification.)*
-- [ ] A download a web page starts without the operator's click — of any file type — is blocked: nothing is saved, and a `download` link cannot make the page replace itself. *(A page that NAVIGATES itself to a PDF without a click still shows it — that is a navigation, not a download, as it is for inline PDFs today; DD2.)*
+- [x] Following a link to a PDF opens it in the tab whether the server marked it viewable, marked it as an attachment, sent it as generic binary with a `.pdf` name, or the link asked to download it (a form-posted download and an in-page `blob:`/`data:` PDF keep saving); no copy lands in the downloads folder unless the operator saves it.
+- [x] From a PDF open in a tab, the operator can still save it to disk, and every other download the operator starts with a click — non-PDF files, the media panel's download, a download's Retry, the update installer — saves exactly as it does today. *(The viewer's Save click itself is `[by-eye]` — carried to the Flight 2 HAT, see Verification.)*
+- [x] A download a web page starts without the operator's click — of any file type — is blocked: nothing is saved, and a `download` link cannot make the page replace itself. *(A page that NAVIGATES itself to a PDF without a click still shows it — that is a navigation, not a download, as it is for inline PDFs today; DD2.)*
 - [x] ~~With the setting off, every PDF case above downloads exactly as it did before this mission.~~ Retired at this flight's planning (operator ruling 2026-12-16: no setting).
 
 ---
@@ -229,10 +229,10 @@ A pure, Electron-free main-side module (`src/main/pdf-open-policy.js`, CJS like 
 
 ### Checkpoints
 
-- [ ] Leg 1 decision table in the flight log; temporary instrumentation removed; fixture endpoints landed
-- [ ] Pure policy module + marker store + unit matrix green; rewrite, block and diversion wired
-- [ ] `web-compat-pdf` rewritten (status `active`) and run live, pass
-- [ ] Docs updated (README, CLAUDE.md incl. the Electron-bump tax)
+- [x] Leg 1 decision table in the flight log; temporary instrumentation removed; fixture endpoints landed
+- [x] Pure policy module + marker store + unit matrix green; rewrite, block and diversion wired
+- [x] `web-compat-pdf` rewritten (status `active`) and run live, pass — 18/18, run `2026-12-17-14-32-10`
+- [x] Docs updated (README, CLAUDE.md incl. the Electron-bump tax)
 
 ### Adaptation Criteria
 
@@ -250,8 +250,8 @@ A pure, Electron-free main-side module (`src/main/pdf-open-policy.js`, CJS like 
 
 > **Note:** These are tentative suggestions, not commitments. Legs are planned and created one at a time as the flight progresses. This list will evolve based on discoveries during implementation.
 
-- [ ] `pdf-premise-spike` — DD7 measurements on Electron 45.6.0 with temporary instrumentation (removed before landing), the operator's one Save click, the decision table in the flight log; DD8 fixture endpoints land permanently. No product code.
-- [ ] `pdf-links-open` — the pure policy module and marker store with the full unit matrix (resource type, method, status, guest kind, MIME, file name incl. `filename*`, redirect, loop guard, already showing, pending media, marker, gesture, initiator origin, absent deps); existing tests listed and kept green unchanged (`session-runtime.test.js:186`, `:332`, `:626-633`; `register-download-ipc.test.js:443-453` and its callers, `:769-772`, `:942-951`; `register-update-ipc.test.js:318`); the `main.js` wiring source-scan pin (DD11); `GOLDFINCH_DOWNLOAD_TRACE` (DD11); DD14 (the page-open record and activation witness) and DD15 (the initiator rules); gates run on the staged tree (`git add` first, then `npm test` / `typecheck` / `lint` / `format:check`); the header rewrite, the block and the diversion wired per Leg 1's table; `web-compat-pdf` rewritten (DD9a); the all-primitives live smoke (DD9); docs (DD10).
+- [x] `pdf-premise-spike` — DD7 measurements on Electron 45.6.0 with temporary instrumentation (removed before landing), the operator's one Save click, the decision table in the flight log; DD8 fixture endpoints land permanently. No product code.
+- [x] `pdf-links-open` — the pure policy module and marker store with the full unit matrix (resource type, method, status, guest kind, MIME, file name incl. `filename*`, redirect, loop guard, already showing, pending media, marker, gesture, initiator origin, absent deps); existing tests listed and kept green unchanged (`session-runtime.test.js:186`, `:332`, `:626-633`; `register-download-ipc.test.js:443-453` and its callers, `:769-772`, `:942-951`; `register-update-ipc.test.js:318`); the `main.js` wiring source-scan pin (DD11); `GOLDFINCH_DOWNLOAD_TRACE` (DD11); DD14 (the page-open record and activation witness) and DD15 (the initiator rules); gates run on the staged tree (`git add` first, then `npm test` / `typecheck` / `lint` / `format:check`); the header rewrite, the block and the diversion wired per Leg 1's table; `web-compat-pdf` rewritten (DD9a); the all-primitives live smoke (DD9); docs (DD10).
 
 No HAT leg (operator ruling: hands-on checks are saved for Flight 2's HAT, which inherits this flight's `[by-eye]` items).
 
