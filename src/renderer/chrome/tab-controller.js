@@ -400,7 +400,15 @@ export function createTabController(deps) {
     // through to main — main's tab-create handler branches on its presence to skip
     // loadURL and call navigationHistory.restore() instead.
     window.goldfinch
-      .tabCreate({ url, partition: jar.partition, trusted, ...(restoreHistory ? { restoreHistory } : {}) })
+      .tabCreate({
+        url,
+        partition: jar.partition,
+        trusted,
+        // Mission 26 Flight 1 (DD14): only the onOpenTab path (a page's window.open / target=_blank, or the
+        // jars page's own open) sets this; main stamps the new tab for the download policy.
+        ...(scriptOpened ? { scriptOpened: true } : {}),
+        ...(restoreHistory ? { restoreHistory } : {})
+      })
       .then((wcId) => {
         onViewCreated(tab, wcId);
       });

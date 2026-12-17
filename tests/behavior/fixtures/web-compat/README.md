@@ -13,7 +13,8 @@ node serve.mjs --port <port> [--log <path>]
 ```
 
 `--log` is optional; when given, every request appends a JSON line
-`{ ts, path, range }` to the file (truncated at boot).
+`{ ts, method, path, cookie, range }` to the file (truncated at boot);
+`cookie` is whether a `gf_pdf` cookie arrived (the value is never logged).
 
 Pick a port that does not collide with the app's MCP automation port.
 
@@ -61,6 +62,38 @@ This list grows as flight legs land:
   retry), waits for `{type:'oauth-ack'}`, and self-closes via
   `window.close()` (the guest-shim path). `#status` reads
   `awaiting-approval`/`delivering`/`acked`/`no-opener`.
+
+- `GET /doc-octet.pdf` — (Mission 26 F1) the PDF bytes as
+  `application/octet-stream` + `Content-Disposition: attachment;
+  filename="doc-octet.pdf"`.
+- `GET /doc-cookie.pdf` — the PDF as an attachment only when the `gf_pdf=1`
+  cookie is present (set by `/pdf-links.html`), else `403` text.
+- `GET|POST /doc-post.pdf` — POST answers an attachment PDF, GET `405`.
+- `GET /file.txt` — `text/plain` attachment (a non-PDF download).
+- `GET /xframe.html` — a page whose only content is `<a id="dl" download
+  href="/doc.pdf">` (framed by `?sframe=1` same-origin, or `?xframe=<port>`
+  cross-origin through a second instance reached as `localhost:<port>`).
+- `GET /pdf-links.html` — sets the `gf_pdf=1` cookie; ids `dl-cookie` (a
+  `download` link to `/doc-cookie.pdf`), `link-attach`/`link-octet` (plain links to
+  `/doc-attachment.pdf` / `/doc-octet.pdf`), `post-form`/`post-submit` (POST to
+  `/doc-post.pdf`), `link-txt`, `dl-txt`, `link-blank-txt` (`target=_blank`),
+  `btn-open-txt` (`window.open`), `link-redirect-txt`
+  (`/redirect-302?to=/file.txt`), `btn-blob` (immediate `blob:` download) and
+  `btn-blob-late` (the same after 6.5 s). Query switches: `?auto=pdf|txt`
+  (script-click the matching `download` link after 1 s, no gesture),
+  `?auto=open` (script `window.open`), `?auto=nav` (`location.href =
+  /doc-attachment.pdf`), `?refresh=1` (meta refresh to `/file.txt`),
+  `?frame=1`, `?frame=redirect`, `?sframe=1`, `?xframe=<port>`; `xauto=1` makes
+  the framed `/xframe.html` script-click its own link after 1 s (no gesture —
+  MCP input cannot reach a cross-site frame). Also `btn-popup-txt`
+  (`window.open('/file.txt','gf-popup','width=420,height=360')`, a sized popup),
+  `?auto=popup` (the same open from script, no click) and `?auto=back`
+  (`history.back()` after 1 s, no click).
+- `GET /flip?key=K&kind=txt|pdf[&auto=back|reload]` — (leg `pdf-links-open`, DD16) the
+  FIRST request for a given `key` answers an HTML page; every later request for the
+  same key answers the `kind` as an attachment. `auto=back` / `auto=reload` make the
+  page call `history.back()` / `location.reload()` after 1 s, so a script-driven
+  history or reload navigation lands on an attachment. Use a fresh `key` per run.
 
 ## TLS sibling: client-certificate fixture (F1 L3)
 

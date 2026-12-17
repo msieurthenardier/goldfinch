@@ -134,7 +134,9 @@ function registerOverlayIpc({
   certTrust,
   keyFor,
   getTabContents,
-  isSafeTabUrl
+  isSafeTabUrl,
+  // Mission 26 F1 (DD16): the shared operator-navigation mark store; absent -> no mark (offline tests).
+  downloadMarkers
 }) {
   // Sender resolution lives on the registry (Sortie 06 Leg 1, AC18) so every overlay channel
   // family shares one implementation.
@@ -1054,6 +1056,8 @@ function registerOverlayIpc({
         // did-navigate/did-fail-load like every other chrome-initiated
         // navigation.
         entry.chromeNavPending = true;
+        // The operator's own Proceed is a browser-initiated load: mark it so a download answered here is not blocked.
+        downloadMarkers?.markOperatorNavigation(rec.activeTabWcId);
         wc.loadURL(entry.lastRequestedUrl).catch((err) => {
           console.warn('[cert-override-proceed] loadURL rejected:', err && (err.code || err.message || err));
         });

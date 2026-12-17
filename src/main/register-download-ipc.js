@@ -3,6 +3,7 @@
 const { isDownloadableMediaUrl } = require('./media-list');
 const { RETRY_REASONS, planRetry, projectRow, retryReasonText } = require('./download-retry');
 const { dedupedName } = require('./download-path');
+const { decideDownload } = require('./pdf-open-policy');
 
 const DOWNLOADS_ACTIONS = new Set(['pause', 'resume', 'cancel', 'remove', 'retry', 'open', 'show']);
 const INDICATOR_RECENT_CAP = 25;
@@ -35,6 +36,15 @@ function registerDownloadIpc({
   isPartitionLive,
   // Mission 24 Flight 2 (leg `open-download-ruling`): opening a downloaded file asks the reveal gate first.
   revealGate,
+  // Mission 26 Flight 1 (DD3, DD11, DD12, DD14): the download policy's inputs. All optional and FAIL CLOSED to
+  // today's behavior: without `isWebGuestWcId` AND `downloadMarkers` every download saves (rule 2), and without
+  // `isSafeTabUrl` nothing is ever diverted (rule 7). `pageOpenStampOf(wcId)` is the DD14 stamp of a tab or
+  // popup a page opened; `trace(line)` receives the one decision line when GOLDFINCH_DOWNLOAD_TRACE=1.
+  isWebGuestWcId,
+  downloadMarkers,
+  isSafeTabUrl,
+  pageOpenStampOf,
+  trace = (/** @type {string} */ _line) => {},
   now = Date.now,
   logger = console
 }) {
@@ -275,10 +285,91 @@ function registerDownloadIpc({
     'throw'
   );
 
+  /**
+   * Gather the decision's facts LAZILY and guarded: rules 1-2 read only what the handler always read; every
+   * other fact comes after them, each in its own try, so a missing or throwing accessor reads "unknown" (an
+   * unknown gesture never blocks, an unknown MIME is never PDF-like). Spends the one-shot marks the decision used.
+   */
+  function decideForItem(item, contents, chain0, url, pendingMatched) {
+    /** @type {any} */
+    const facts = { pendingMatched, contentsKind: 'none', url, chain0 };
+    try {
+      if (!pendingMatched && contents && typeof contents.id === 'number' && downloadMarkers) {
+        if (typeof isWebGuestWcId === 'function') facts.contentsKind = isWebGuestWcId(contents.id) ? 'web' : 'other';
+      }
+      if (!pendingMatched && facts.contentsKind === 'web') {
+        const read = (fn) => {
+          try {
+            return fn();
+          } catch {
+            return undefined;
+          }
+        };
+        const gesture = read(() => item.hasUserGesture());
+        if (typeof gesture === 'boolean') facts.gesture = gesture;
+        const initiator = read(() => item.getInitiatorOrigin());
+        if (typeof initiator === 'string') facts.initiator = initiator;
+        const contentsUrl = read(() => contents.getURL());
+        if (typeof contentsUrl === 'string') facts.contentsUrl = contentsUrl;
+        const mime = read(() => item.getMimeType());
+        if (typeof mime === 'string') facts.mime = mime;
+        const filename = read(() => item.getFilename());
+        if (typeof filename === 'string') facts.filename = filename;
+        const disposition = read(() => item.getContentDisposition());
+        if (typeof disposition === 'string') facts.contentDisposition = disposition;
+        facts.markerLeftAsDownload = read(() => downloadMarkers.hasLeftAsDownload(contents.id, url)) === true;
+        facts.operatorNavMark = read(() => downloadMarkers.hasOperatorNavigation(contents.id)) === true;
+        facts.loopGuardHit = read(() => downloadMarkers.wasDiverted(contents.id, chain0)) === true;
+        const stamp = read(() => (typeof pageOpenStampOf === 'function' ? pageOpenStampOf(contents.id) : null));
+        facts.pageOpenStamp = stamp && typeof stamp === 'object' ? stamp : null;
+        facts.isSafeUrl = read(() => typeof isSafeTabUrl === 'function' && isSafeTabUrl(chain0) === true) === true;
+      }
+      const decision = decideDownload(facts);
+      for (const mark of decision.consume || []) {
+        try {
+          if (mark === 'left-as-download') downloadMarkers.consumeLeftAsDownload(contents.id, url);
+          else downloadMarkers.consumeOperatorNavigation(contents.id);
+        } catch {
+          // Spending a mark is best effort.
+        }
+      }
+      return decision;
+    } catch (err) {
+      logger.warn?.('[download] decision failed, saving:', err && (err.code || err.message || err));
+      return { verdict: 'save', reason: 'decision-fault' };
+    }
+  }
+
+  /**
+   * DD3 rule 12 / DD4: the cancelled `download` link's address loads in the SAME contents (the page's own jar
+   * session), deferred out of the `will-download` stack, with the page's address as referrer. `isSafeTabUrl` is the
+   * two-point boundary's main half (a main-side `loadURL` fires no `will-navigate`).
+   */
+  function divertToTab(contents, chain0) {
+    let referrer;
+    try {
+      downloadMarkers.noteDiverted(contents.id, chain0);
+      referrer = contents.getURL();
+    } catch {
+      referrer = undefined;
+    }
+    setImmediate(() => {
+      try {
+        if (contents.isDestroyed() || typeof isSafeTabUrl !== 'function' || isSafeTabUrl(chain0) !== true) return;
+        const options = typeof referrer === 'string' && referrer !== '' ? { httpReferrer: referrer } : {};
+        contents.loadURL(chain0, options).catch((err) => {
+          logger.warn?.('[download] diverted loadURL rejected:', err && (err.code || err.message || err));
+        });
+      } catch (err) {
+        logger.warn?.('[download] divert failed:', err && (err.code || err.message || err));
+      }
+    });
+  }
+
   function wireDownloadHandler(sess) {
     if (sess.__goldfinchDownloads) return;
     sess.__goldfinchDownloads = true;
-    sess.on('will-download', (_event, item, downloadingContents) => {
+    sess.on('will-download', (event, item, downloadingContents) => {
       const url = item.getURL();
       // A redirected download reports the FINAL address from getURL(); the pending record is keyed by the
       // address that was requested, which is the first entry of the URL chain. Any problem falls back.
@@ -297,6 +388,19 @@ function registerDownloadIpc({
           : null;
       const meta = key ? pendingDownloads.get(key) : undefined;
       if (key) pendingDownloads.delete(key);
+
+      // Mission 26 Flight 1 (DD3): one pure decision. `save` falls through to today's path unchanged.
+      const decision = decideForItem(item, downloadingContents, pendingUrl, url, meta !== undefined);
+      try {
+        trace(`[download] decision=${decision.verdict} reason=${decision.reason}`);
+      } catch {
+        // A trace sink must never change what a download does.
+      }
+      if (decision.verdict !== 'save') {
+        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        if (decision.verdict === 'divert') divertToTab(downloadingContents, pendingUrl);
+        return;
+      }
       const suggested = (meta && meta.suggestedName) || item.getFilename() || 'download';
       item.setSavePath(
         meta && meta.saveDir ? uniquePath(meta.saveDir, suggested) : uniquePath(getDownloadsPath(), suggested)

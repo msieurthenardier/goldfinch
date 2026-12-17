@@ -955,3 +955,478 @@ test('uniquePath de-duplicates through dedupedName: a 180-byte name that already
   assert.ok(Buffer.byteLength(base) <= 180, `basename is ${Buffer.byteLength(base)} bytes`);
   assert.ok(base.endsWith(' (1).mp4'), base);
 });
+
+// ---- Mission 26 Flight 1 (leg `pdf-links-open`): the download policy at `will-download` ------------------------
+
+const { createDownloadMarkers } = require('../../src/main/download-markers');
+const { isSafeTabUrl: realIsSafeTabUrl } = require('../../src/shared/url-safety');
+
+const POLICY_ORIGIN = 'http://127.0.0.1:48311';
+const POLICY_PAGE = `${POLICY_ORIGIN}/pdf-links.html`;
+
+/** A registrar wired with the policy deps and a REAL marker store; records every observable side effect. */
+function policyHarness(over = {}) {
+  const effects = [];
+  const traces = [];
+  const markers = over.downloadMarkers === null ? undefined : createDownloadMarkers({ now: () => 1000 });
+  const ipcMain = { handle() {}, on() {} };
+  const registry = { getWindowForChrome: () => null, getWindowForGuest: () => null, getLastFocused: () => null };
+  const manager = {
+    listAll: () => [],
+    register: (record) => {
+      effects.push(['register', record]);
+      return 1;
+    },
+    update() {},
+    finalize() {}
+  };
+  const { wireDownloadHandler } = registerDownloadIpc({
+    ipcMain,
+    gate: makeTestGate({ ipcMain, registry }),
+    registry,
+    getTabContents: () => null,
+    path,
+    fs: { existsSync: () => false },
+    sanitizeFilename: (n) => n,
+    isWithinDir: () => true,
+    dialog: {},
+    shell: {},
+    getDownloadsPath: () => '/downloads',
+    getDownloadsManager: () => manager,
+    buildRegisterRecord: () => ({}),
+    buildProgressPayload: () => ({}),
+    buildDonePayload: () => ({}),
+    broadcast: (channel) => effects.push(['broadcast', channel]),
+    registerInternalHandler() {},
+    sessionFromPartition: () => ({}),
+    getJars: () => [],
+    partitionFromStoragePath,
+    isPartitionLive: () => false,
+    revealGate: makeTestRevealGate().gate,
+    ...(over.noWebPredicate ? {} : { isWebGuestWcId: over.isWebGuestWcId || ((id) => id === 5) }),
+    ...(markers ? { downloadMarkers: markers } : {}),
+    ...('isSafeTabUrl' in over
+      ? over.isSafeTabUrl
+        ? { isSafeTabUrl: over.isSafeTabUrl }
+        : {}
+      : { isSafeTabUrl: realIsSafeTabUrl }),
+    pageOpenStampOf: over.pageOpenStampOf || (() => null),
+    trace: (line) => traces.push(line),
+    now: () => 1000,
+    logger: { warn: (...args) => effects.push(['warn', ...args]) }
+  });
+  const sess = fakeSession();
+  wireDownloadHandler(sess);
+  return { sess, effects, traces, markers };
+}
+
+function policyContents(over = {}) {
+  const loads = [];
+  const contents = {
+    id: 5,
+    getURL: () => POLICY_PAGE,
+    isDestroyed: () => false,
+    loadURL: (url, options) => {
+      loads.push([url, options]);
+      return Promise.resolve();
+    },
+    ...over
+  };
+  return { contents, loads };
+}
+
+function policyItem(over = {}) {
+  const url = over.url || `${POLICY_ORIGIN}/doc-cookie.pdf`;
+  const effects = over.effects || [];
+  return {
+    getURL: () => url,
+    getURLChain: () => over.chain || [url],
+    getFilename: () => over.filename || 'doc-cookie.pdf',
+    getMimeType: () => over.mime || 'application/pdf',
+    getContentDisposition: () => 'attachment; filename="doc-cookie.pdf"',
+    hasUserGesture: () => (over.gesture === undefined ? true : over.gesture),
+    getInitiatorOrigin: () => (over.initiator === undefined ? POLICY_ORIGIN : over.initiator),
+    setSavePath: (p) => effects.push(['setSavePath', p]),
+    on() {},
+    once() {},
+    ...(over.methods || {})
+  };
+}
+
+function policyEvent() {
+  const calls = [];
+  return { calls, preventDefault: () => calls.push('preventDefault') };
+}
+
+const drainImmediate = () => new Promise((resolve) => setImmediate(resolve));
+
+test('policy: block -> preventDefault, no setSavePath, no register, no broadcast', () => {
+  const h = policyHarness();
+  const { contents } = policyContents();
+  const event = policyEvent();
+  h.sess.listeners.get('will-download')(event, policyItem({ effects: h.effects, gesture: false }), contents);
+  assert.deepEqual(event.calls, ['preventDefault']);
+  assert.deepEqual(h.effects, []);
+  assert.deepEqual(h.traces, ['[download] decision=block reason=no-click-page']);
+});
+
+test('policy: divert -> preventDefault, no register, loadURL on the SAME contents with chain[0] and the page as referrer, deferred', async () => {
+  const h = policyHarness();
+  const { contents, loads } = policyContents();
+  const event = policyEvent();
+  h.sess.listeners.get('will-download')(event, policyItem({ effects: h.effects }), contents);
+  assert.deepEqual(event.calls, ['preventDefault']);
+  assert.deepEqual(h.effects, []);
+  assert.deepEqual(loads, [], 'not called synchronously inside the will-download handler');
+  await drainImmediate();
+  assert.deepEqual(loads, [[`${POLICY_ORIGIN}/doc-cookie.pdf`, { httpReferrer: POLICY_PAGE }]]);
+  assert.equal(h.markers.wasDiverted(5, `${POLICY_ORIGIN}/doc-cookie.pdf`), true, 'loop guard recorded');
+  assert.deepEqual(h.traces, ['[download] decision=divert reason=pdf-link']);
+});
+
+test('policy: a diverted download that arrives again within 30 s saves (loop guard)', async () => {
+  const h = policyHarness();
+  const { contents, loads } = policyContents();
+  h.sess.listeners.get('will-download')(policyEvent(), policyItem({ effects: h.effects }), contents);
+  await drainImmediate();
+  const event = policyEvent();
+  h.sess.listeners.get('will-download')(event, policyItem({ effects: h.effects }), contents);
+  await drainImmediate();
+  assert.equal(loads.length, 1);
+  assert.deepEqual(event.calls, []);
+  assert.ok(
+    h.effects.some((e) => e[0] === 'setSavePath'),
+    'saved'
+  );
+  assert.deepEqual(h.traces.at(-1), '[download] decision=save reason=loop-guard');
+});
+
+test('policy: divert is refused (the download SAVES) when isSafeTabUrl rejects or is absent', async () => {
+  for (const isSafeTabUrl of [() => false, null]) {
+    const h = policyHarness({ isSafeTabUrl });
+    const { contents, loads } = policyContents();
+    const event = policyEvent();
+    h.sess.listeners.get('will-download')(event, policyItem({ effects: h.effects }), contents);
+    await drainImmediate();
+    assert.deepEqual(event.calls, [], 'not cancelled');
+    assert.deepEqual(loads, []);
+    assert.ok(h.effects.some((e) => e[0] === 'setSavePath'));
+    assert.deepEqual(h.traces, ['[download] decision=save reason=not-http']);
+  }
+});
+
+test('policy: the deferred loadURL re-checks isSafeTabUrl and a destroyed contents', async () => {
+  let safe = true;
+  const h = policyHarness({ isSafeTabUrl: () => safe });
+  const { contents, loads } = policyContents();
+  h.sess.listeners.get('will-download')(policyEvent(), policyItem({ effects: h.effects }), contents);
+  safe = false;
+  await drainImmediate();
+  assert.deepEqual(loads, [], 'the address went unsafe before the deferred load');
+  const h2 = policyHarness();
+  let destroyed = false;
+  const second = policyContents({ isDestroyed: () => destroyed });
+  h2.sess.listeners.get('will-download')(policyEvent(), policyItem({ effects: h2.effects }), second.contents);
+  destroyed = true;
+  await drainImmediate();
+  assert.deepEqual(second.loads, []);
+});
+
+test('policy: a diverted load that rejects is logged, never thrown', async () => {
+  const h = policyHarness();
+  const { contents } = policyContents({ loadURL: () => Promise.reject(new Error('ERR_ABORTED')) });
+  h.sess.listeners.get('will-download')(policyEvent(), policyItem({ effects: h.effects }), contents);
+  await drainImmediate();
+  await drainImmediate();
+  assert.ok(h.effects.some((e) => e[0] === 'warn'));
+});
+
+test("policy: save -> today's path unchanged (setSavePath, register), no preventDefault", () => {
+  const h = policyHarness();
+  const { contents } = policyContents();
+  const event = policyEvent();
+  const item = policyItem({
+    effects: h.effects,
+    url: `${POLICY_ORIGIN}/file.txt`,
+    filename: 'file.txt',
+    mime: 'text/plain'
+  });
+  h.sess.listeners.get('will-download')(event, item, contents);
+  assert.deepEqual(event.calls, []);
+  assert.deepEqual(
+    h.effects.map((e) => e[0]),
+    ['setSavePath', 'register']
+  );
+  assert.deepEqual(h.traces, ['[download] decision=save reason=not-pdf']);
+});
+
+test('policy: null contents (Retry, installer) and a non-web-guest contents save with no policy facts read', () => {
+  const h = policyHarness();
+  const reads = [];
+  const spy = (name, value) => () => {
+    reads.push(name);
+    return value;
+  };
+  const item = policyItem({
+    effects: h.effects,
+    methods: {
+      hasUserGesture: spy('gesture', false),
+      getInitiatorOrigin: spy('initiator', ORIGIN_EMPTY()),
+      getMimeType: spy('mime', 'application/pdf')
+    }
+  });
+  h.sess.listeners.get('will-download')(policyEvent(), item, null);
+  h.sess.listeners.get('will-download')(policyEvent(), item, { id: 77, getURL: () => POLICY_PAGE });
+  assert.deepEqual(reads, [], 'rules 1-2 decide before any other fact is read');
+  assert.deepEqual(h.traces, [
+    '[download] decision=save reason=not-web-guest',
+    '[download] decision=save reason=not-web-guest'
+  ]);
+  assert.equal(h.effects.filter((e) => e[0] === 'register').length, 2);
+});
+function ORIGIN_EMPTY() {
+  return '';
+}
+
+test('policy: a pending media-panel record wins over a block (rule 1)', async () => {
+  const h = policyHarness();
+  // reach the media path through the real handlers is covered above; here the pending map is fed by the real registrar
+  const fresh = (() => {
+    const handlers = new Map();
+    const ipcMain = { handle: (c, f) => handlers.set(c, f), on() {} };
+    const chromeSender = {};
+    const downloader = { id: 5, downloadURL() {} };
+    const windowRecord = { activeTabWcId: 5, win: { id: 1 }, chromeView: { webContents: downloader } };
+    const registry = {
+      getWindowForChrome: (s) => (s === chromeSender ? windowRecord : null),
+      getWindowForGuest: (id) => (id === 5 ? windowRecord : null),
+      getLastFocused: () => null
+    };
+    const effects = [];
+    const traces = [];
+    const { wireDownloadHandler } = registerDownloadIpc({
+      ipcMain,
+      gate: makeTestGate({ ipcMain, registry }),
+      registry,
+      getTabContents: (id) => (id === 5 ? downloader : null),
+      path,
+      fs: { existsSync: () => false },
+      sanitizeFilename: (n) => n,
+      isWithinDir: () => true,
+      dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: ['/approved'] }) },
+      shell: {},
+      getDownloadsPath: () => '/downloads',
+      getDownloadsManager: () => ({ register: () => 1, update() {}, finalize() {}, listAll: () => [] }),
+      buildRegisterRecord: () => ({}),
+      buildProgressPayload: () => ({}),
+      buildDonePayload: () => ({}),
+      broadcast() {},
+      registerInternalHandler() {},
+      sessionFromPartition: () => ({}),
+      getJars: () => [],
+      partitionFromStoragePath,
+      isPartitionLive: () => false,
+      revealGate: makeTestRevealGate().gate,
+      isWebGuestWcId: (id) => id === 5,
+      downloadMarkers: createDownloadMarkers({ now: () => 1000 }),
+      isSafeTabUrl: realIsSafeTabUrl,
+      trace: (line) => traces.push(line),
+      now: () => 1000,
+      logger: console
+    });
+    return { handlers, chromeSender, wireDownloadHandler, effects, traces };
+  })();
+  void h;
+  const sess = fakeSession();
+  fresh.wireDownloadHandler(sess);
+  const url = `${POLICY_ORIGIN}/doc-attachment.pdf`;
+  const res = await fresh.handlers.get('download-media')(eventFrom(fresh.chromeSender), { webContentsId: 5, url });
+  assert.deepEqual(res, { ok: true });
+  const event = policyEvent();
+  sess.listeners.get('will-download')(
+    event,
+    policyItem({ effects: fresh.effects, url, gesture: false, initiator: POLICY_ORIGIN }),
+    policyContents().contents
+  );
+  assert.deepEqual(event.calls, []);
+  assert.ok(
+    fresh.effects.some((e) => e[0] === 'setSavePath') ||
+      fresh.traces[0] === '[download] decision=save reason=pending-media'
+  );
+  assert.deepEqual(fresh.traces, ['[download] decision=save reason=pending-media']);
+});
+
+test('policy: a left-as-download mark (keyed on the FINAL hop) saves a clicked framed/POST attachment and is spent', () => {
+  const h = policyHarness();
+  const { contents } = policyContents();
+  const finalUrl = `${POLICY_ORIGIN}/doc-attachment.pdf`;
+  h.markers.markLeftAsDownload(5, finalUrl);
+  const item = policyItem({
+    effects: h.effects,
+    url: finalUrl,
+    chain: [`${POLICY_ORIGIN}/redirect-302?to=/doc-attachment.pdf`, finalUrl]
+  });
+  h.sess.listeners.get('will-download')(policyEvent(), item, contents);
+  assert.deepEqual(h.traces, ['[download] decision=save reason=left-as-download']);
+  assert.equal(h.markers.hasLeftAsDownload(5, finalUrl), false, 'consumed');
+  // a block does not spend it
+  h.markers.markLeftAsDownload(5, finalUrl);
+  h.sess.listeners.get('will-download')(
+    policyEvent(),
+    policyItem({ effects: h.effects, url: finalUrl, gesture: false }),
+    contents
+  );
+  assert.equal(h.markers.hasLeftAsDownload(5, finalUrl), true);
+});
+
+test('policy: an operator-navigation mark lets an empty-initiator load save and is spent; none blocks it (DD16)', () => {
+  const h = policyHarness();
+  const { contents } = policyContents();
+  const txt = {
+    effects: h.effects,
+    url: `${POLICY_ORIGIN}/file.txt`,
+    filename: 'file.txt',
+    mime: 'text/plain',
+    gesture: false,
+    initiator: ''
+  };
+  const blocked = policyEvent();
+  h.sess.listeners.get('will-download')(blocked, policyItem(txt), contents);
+  assert.deepEqual(blocked.calls, ['preventDefault']);
+  h.markers.markOperatorNavigation(5);
+  const saved = policyEvent();
+  h.sess.listeners.get('will-download')(saved, policyItem(txt), contents);
+  assert.deepEqual(saved.calls, []);
+  assert.equal(h.markers.hasOperatorNavigation(5), false, 'spent');
+  assert.deepEqual(h.traces, [
+    '[download] decision=block reason=no-click-unmarked-load',
+    '[download] decision=save reason=not-pdf'
+  ]);
+});
+
+test('policy: a tab or popup a page opened without a click (stamp unclicked) blocks; a clicked stamp saves (DD14)', () => {
+  const txt = {
+    url: `${POLICY_ORIGIN}/file.txt`,
+    filename: 'file.txt',
+    mime: 'text/plain',
+    gesture: false,
+    initiator: ''
+  };
+  for (const [stamp, verdict] of [
+    [{ clicked: false }, 'block'],
+    [{ clicked: true }, 'save'],
+    [null, 'save']
+  ]) {
+    const h = policyHarness({ pageOpenStampOf: (id) => (id === 5 ? stamp : null) });
+    const { contents } = policyContents({ getURL: () => '' });
+    const event = policyEvent();
+    h.sess.listeners.get('will-download')(event, policyItem({ ...txt, effects: h.effects }), contents);
+    assert.equal(event.calls.length === 1 ? 'block' : 'save', verdict, JSON.stringify(stamp));
+  }
+});
+
+test('policy: accessors that throw or are missing read "unknown" - the download saves, never blocks or diverts', () => {
+  for (const methods of [
+    {
+      hasUserGesture: () => {
+        throw new Error('x');
+      }
+    },
+    { hasUserGesture: undefined },
+    {
+      getInitiatorOrigin: () => {
+        throw new Error('x');
+      },
+      hasUserGesture: () => false
+    },
+    {
+      getMimeType: () => {
+        throw new Error('x');
+      }
+    }
+  ]) {
+    const h = policyHarness();
+    const { contents, loads } = policyContents();
+    const event = policyEvent();
+    h.sess.listeners.get('will-download')(event, policyItem({ effects: h.effects, methods }), contents);
+    assert.deepEqual(event.calls, [], JSON.stringify(Object.keys(methods)));
+    assert.deepEqual(loads, []);
+    assert.ok(h.effects.some((e) => e[0] === 'setSavePath'));
+  }
+});
+
+test('policy: an event with no preventDefault function (the existing tests pass {}) never throws on a block', () => {
+  const h = policyHarness();
+  const { contents } = policyContents();
+  assert.doesNotThrow(() =>
+    h.sess.listeners.get('will-download')({}, policyItem({ effects: h.effects, gesture: false }), contents)
+  );
+  assert.deepEqual(h.effects, []);
+});
+
+test('policy: without isWebGuestWcId OR the marker store every download saves (fail closed to today)', () => {
+  for (const over of [{ noWebPredicate: true }, { downloadMarkers: null }]) {
+    const h = policyHarness(over);
+    const { contents } = policyContents();
+    const event = policyEvent();
+    h.sess.listeners.get('will-download')(event, policyItem({ effects: h.effects, gesture: false }), contents);
+    assert.deepEqual(event.calls, []);
+    assert.ok(h.effects.some((e) => e[0] === 'setSavePath'));
+    assert.deepEqual(h.traces, ['[download] decision=save reason=not-web-guest']);
+  }
+});
+
+test('policy: a throwing predicate or a throwing trace sink never changes what a download does', () => {
+  const h = policyHarness({
+    isWebGuestWcId: () => {
+      throw new Error('boom');
+    }
+  });
+  const event = policyEvent();
+  h.sess.listeners.get('will-download')(
+    event,
+    policyItem({ effects: h.effects, gesture: false }),
+    policyContents().contents
+  );
+  assert.deepEqual(event.calls, []);
+  assert.deepEqual(h.traces, ['[download] decision=save reason=decision-fault']);
+});
+
+test('trace: exactly one line per will-download, only the decision and a reason code - never the address, name, type or origin', () => {
+  const h = policyHarness();
+  const { contents } = policyContents();
+  for (const gesture of [true, false]) {
+    h.sess.listeners.get('will-download')(policyEvent(), policyItem({ effects: h.effects, gesture }), contents);
+  }
+  assert.equal(h.traces.length, 2);
+  for (const line of h.traces) {
+    assert.match(line, /^\[download\] decision=(save|block|divert) reason=[a-z0-9-]+$/);
+    for (const secret of ['127.0.0.1', 'doc-cookie', 'application/pdf', 'http'])
+      assert.equal(line.includes(secret), false);
+  }
+});
+
+test('trace: the default trace is silent (no output when GOLDFINCH_DOWNLOAD_TRACE is off)', () => {
+  const src = fsReal.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', 'main.js'), 'utf8');
+  assert.match(
+    src,
+    /process\.env\.GOLDFINCH_DOWNLOAD_TRACE === '1' \? \(line\) => console\.log\(line\) : \(\) => \{\}/
+  );
+});
+
+test('source pin: the diverted loadURL( is reached only after an isSafeTabUrl( check', () => {
+  const src = fsReal.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', 'register-download-ipc.js'), 'utf8');
+  const fn = /function divertToTab\([\s\S]*?\n {2}}\n/.exec(src);
+  assert.ok(fn, 'divertToTab found');
+  const body = fn[0];
+  const load = body.search(/contents\.loadURL\(/);
+  const check = body.search(/isSafeTabUrl\(chain0\)/);
+  assert.ok(check >= 0 && load >= 0 && check < load, 'isSafeTabUrl check precedes the loadURL');
+  // a wrap-insensitive neuter: delete the check and the pin must fail
+  const mutated = src.replace(/\|\|\s*typeof isSafeTabUrl !== 'function'\s*\|\|\s*isSafeTabUrl\(chain0\) !== true/, '');
+  assert.notEqual(mutated, src, 'the neuter applied');
+  const mutatedFn = /function divertToTab\([\s\S]*?\n {2}}\n/.exec(mutated)[0];
+  assert.equal(/isSafeTabUrl\(chain0\)/.test(mutatedFn), false);
+  // exactly one loadURL in the registrar, and it is that one
+  assert.equal((src.match(/\.loadURL\(/g) || []).length, 1);
+});

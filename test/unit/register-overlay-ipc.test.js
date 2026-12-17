@@ -850,9 +850,11 @@ function makeCertOverrideHarness({
   activeTabWcId = 42,
   menu = { token: 7, menuType: 'cert-override' },
   wcDestroyed = false,
-  omitWc = false
+  omitWc = false,
+  withMarks = false
 } = {}) {
   const ipcMain = makeIpcWithHandle();
+  const markCalls = [];
   const allowCalls = [];
   const loadUrlCalls = [];
   const events = [];
@@ -884,9 +886,10 @@ function makeCertOverrideHarness({
     certTrust: certTrust === undefined ? { allow: (key) => allowCalls.push(key) } : certTrust,
     keyFor,
     getTabContents: (wcId) => (wc && !wcDestroyed && wcId === activeTabWcId ? wc : null),
-    isSafeTabUrl
+    isSafeTabUrl,
+    ...(withMarks ? { downloadMarkers: { markOperatorNavigation: (id) => markCalls.push(id) } } : {})
   });
-  return { ipcMain, events, rec, sheetSender, allowCalls, loadUrlCalls, entry };
+  return { ipcMain, events, rec, sheetSender, allowCalls, loadUrlCalls, entry, markCalls };
 }
 
 function certOverrideHandler(h) {
@@ -1043,6 +1046,22 @@ test('cert-override-proceed happy path: allow() called once with the ENTRY-deriv
   assert.deepEqual(h.events, [['close', 'activated', 7]]);
   assert.equal(h.entry.chromeNavPending, true);
   assert.deepEqual(h.loadUrlCalls, ['https://127.0.0.1:8443/']);
+});
+
+test('cert-override-proceed marks the operator navigation for the tab, only on the path that proceeds (M26 F1 DD16)', async () => {
+  const ok = makeCertOverrideHarness({ withMarks: true });
+  assert.deepEqual(await certOverrideHandler(ok)({ sender: ok.sheetSender }, { token: 7 }), { ok: true });
+  assert.deepEqual(ok.markCalls, [42]);
+  assert.equal(ok.loadUrlCalls.length, 1);
+  for (const o of [{ menu: { token: 9, menuType: 'cert-override' } }, { entry: null }]) {
+    const bad = makeCertOverrideHarness({ withMarks: true, ...o });
+    const res = await certOverrideHandler(bad)({ sender: bad.sheetSender }, { token: 7 });
+    assert.equal(res.ok, false);
+    assert.deepEqual(bad.markCalls, []);
+  }
+  // absent store -> still proceeds, no throw
+  const none = makeCertOverrideHarness();
+  assert.deepEqual(await certOverrideHandler(none)({ sender: none.sheetSender }, { token: 7 }), { ok: true });
 });
 
 test('cert-override-proceed happy path: a stale certTrust rejection never lands — payload fields never override entry.partition either', async () => {

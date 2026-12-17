@@ -77,7 +77,8 @@ function setup({
   gestureWitness,
   mediaProxyTokens,
   documentMarks,
-  injectedInput
+  injectedInput,
+  downloadMarkers
 } = {}) {
   const sends = [];
   const calls = [];
@@ -211,6 +212,7 @@ function setup({
     injectedInput,
     mediaProxyTokens,
     documentMarks,
+    downloadMarkers,
     logger: { warn() {} }
   });
   return {
@@ -2779,4 +2781,155 @@ test('HAT 8 fix 1: a background tab failing, or a guest that is not taken over, 
   entry.loadFailure = null;
   wc.emit('focus');
   assert.equal(h.calls.includes('reclaim-focus'), false);
+});
+
+// ---- Mission 26 Flight 1 (leg `pdf-links-open`): DD14 activation witness + page-open records -----------------------
+
+const { createDownloadMarkers } = require('../../src/main/download-markers');
+const { ACTIVATION_WINDOW_MS } = require('../../src/main/pdf-open-policy');
+
+function pageOpenHarness({ withMarkers = true, injectedInput } = {}) {
+  const clock = { t: 100_000 };
+  const markers = withMarkers ? createDownloadMarkers({ now: () => clock.t }) : undefined;
+  const h = setup({ downloadMarkers: markers, injectedInput });
+  const wc = new FakeContents(7);
+  const record = {
+    win: {
+      destroyed: false,
+      isDestroyed() {
+        return this.destroyed;
+      }
+    },
+    chromeView: {
+      webContents: { isDestroyed: () => false, send: (channel, payload) => h.sends.push([channel, payload]) }
+    },
+    tabViews: new Map([[7, { partition: 'persist:jar-a' }]]),
+    activeTabWcId: 7
+  };
+  h.records.set(7, record);
+  h.wiring.wireGuestContents(wc);
+  return { ...h, wc, record, clock, markers };
+}
+const TAB_OPEN = { url: 'https://opened.test/file', frameName: '', features: '', disposition: 'foreground-tab' };
+
+test('DD14: a mouse press within 5 s stamps the page-open entry clicked (tab branch); none -> unclicked', () => {
+  const h = pageOpenHarness();
+  h.wc.openHandler(TAB_OPEN);
+  assert.deepEqual(h.markers.shiftPageOpen(TAB_OPEN.url), { clicked: false }, 'no input at all');
+  h.wc.emit('input-event', {}, { type: 'mouseDown' });
+  h.clock.t += 1000;
+  h.wc.openHandler(TAB_OPEN);
+  assert.deepEqual(h.markers.shiftPageOpen(TAB_OPEN.url), { clicked: true });
+  assert.deepEqual(
+    h.sends.map((s) => s[0]),
+    ['open-tab', 'open-tab'],
+    'the forward is unchanged'
+  );
+});
+
+test('DD14: the activation window is five seconds (injected clock)', () => {
+  const h = pageOpenHarness();
+  h.wc.emit('input-event', {}, { type: 'mouseDown' });
+  h.clock.t += ACTIVATION_WINDOW_MS;
+  h.wc.openHandler(TAB_OPEN);
+  assert.deepEqual(h.markers.shiftPageOpen(TAB_OPEN.url), { clicked: true }, 'exactly at the limit');
+  h.clock.t += 1;
+  h.wc.openHandler(TAB_OPEN);
+  assert.deepEqual(h.markers.shiftPageOpen(TAB_OPEN.url), { clicked: false }, 'one tick past it');
+});
+
+test('DD14: keyDown and rawKeyDown count; an auto-repeat key, a key up, a mouse up and a mouse move do not', () => {
+  const clickedAfter = (input) => {
+    const h = pageOpenHarness();
+    h.wc.emit('input-event', {}, input);
+    h.wc.openHandler(TAB_OPEN);
+    return h.markers.shiftPageOpen(TAB_OPEN.url).clicked;
+  };
+  assert.equal(clickedAfter({ type: 'keyDown', modifiers: [] }), true);
+  assert.equal(clickedAfter({ type: 'rawKeyDown' }), true);
+  assert.equal(clickedAfter({ type: 'rawKeyDown', modifiers: ['shift'] }), true);
+  assert.equal(clickedAfter({ type: 'keyDown', modifiers: ['isautorepeat'] }), false);
+  assert.equal(clickedAfter({ type: 'rawKeyDown', modifiers: ['isautorepeat'] }), false);
+  assert.equal(clickedAfter({ type: 'keyUp' }), false);
+  assert.equal(clickedAfter({ type: 'mouseUp' }), false);
+  assert.equal(clickedAfter({ type: 'mouseMove' }), false);
+  assert.equal(clickedAfter({ type: 'mouseWheel' }), false);
+  assert.equal(clickedAfter(undefined), false);
+});
+
+test('DD14: automation-injected input COUNTS (an injection in progress does not suppress it)', () => {
+  const injectedInput = { isInjecting: () => true, isJarInjecting: () => true, begin: () => () => {} };
+  const h = pageOpenHarness({ injectedInput });
+  h.wc.emit('input-event', {}, { type: 'mouseDown' });
+  h.wc.openHandler(TAB_OPEN);
+  assert.deepEqual(h.markers.shiftPageOpen(TAB_OPEN.url), { clicked: true });
+});
+
+test('DD14: the witness is forgotten when the guest is destroyed', () => {
+  const h = pageOpenHarness();
+  h.wc.emit('input-event', {}, { type: 'mouseDown' });
+  assert.equal(h.markers.wasActivatedWithin(7, 5000), true);
+  h.wc.emit('destroyed');
+  assert.equal(h.markers.wasActivatedWithin(7, 5000), false);
+});
+
+test("DD14: a popup-originated target=_blank pushes the POPUP's own activation", () => {
+  const h = pageOpenHarness();
+  h.wc.emit('input-event', {}, { type: 'mouseDown' });
+  const win = new FakePopupWindow(701);
+  h.wc.openHandler(QUALIFYING);
+  h.wc.emit('did-create-window', win);
+  win.webContents.openHandler(TAB_OPEN);
+  assert.deepEqual(
+    h.markers.shiftPageOpen(TAB_OPEN.url),
+    { clicked: false },
+    'the opener was clicked, the POPUP was not'
+  );
+  win.webContents.emit('input-event', {}, { type: 'mouseDown' });
+  win.webContents.openHandler(TAB_OPEN);
+  assert.deepEqual(h.markers.shiftPageOpen(TAB_OPEN.url), { clicked: true });
+});
+
+test('DD14: the popup registration carries pageOpened { clicked } from the opener, clicked or not', () => {
+  const unclicked = pageOpenHarness();
+  unclicked.wc.openHandler(QUALIFYING);
+  unclicked.wc.emit('did-create-window', new FakePopupWindow(701));
+  assert.deepEqual(unclicked.popupRegistry.getByWcId(701).pageOpened, { clicked: false });
+
+  const clicked = pageOpenHarness();
+  clicked.wc.emit('input-event', {}, { type: 'mouseDown' });
+  clicked.wc.openHandler(QUALIFYING);
+  clicked.clock.t += 60_000; // the decision is taken at window.open time, not at did-create-window time
+  clicked.wc.emit('did-create-window', new FakePopupWindow(702));
+  assert.deepEqual(clicked.popupRegistry.getByWcId(702).pageOpened, { clicked: true });
+});
+
+test('DD14: with no marker store nothing is recorded, nothing throws, and the popup entry has no pageOpened key', () => {
+  const h = pageOpenHarness({ withMarkers: false });
+  h.wc.emit('input-event', {}, { type: 'mouseDown' });
+  assert.deepEqual(h.wc.openHandler(TAB_OPEN), { action: 'deny' });
+  h.wc.openHandler(QUALIFYING);
+  h.wc.emit('did-create-window', new FakePopupWindow(701));
+  assert.equal('pageOpened' in h.popupRegistry.getByWcId(701), false);
+});
+
+test('DD14: the activation listener is on every guest (tab and popup) and the existing listeners are untouched', () => {
+  const h = pageOpenHarness();
+  h.wc.openHandler(QUALIFYING);
+  const win = new FakePopupWindow(701);
+  h.wc.emit('did-create-window', win);
+  assert.equal(win.webContents.listenerCount('input-event') >= 1, true, 'popup guest wired');
+  const internal = new FakeContents(3, true);
+  h.wiring.wireGuestContents(internal);
+  assert.equal(internal.listenerCount('input-event'), 1, 'an internal opener is witnessed too');
+});
+
+test('DD16: a main-frame commit clears the operator-navigation mark (it cannot be borrowed by a later page navigation)', () => {
+  const h = pageOpenHarness();
+  h.record.tabViews.set(7, { partition: 'persist:jar-a', view: { webContents: h.wc } });
+  h.wiring.wireTabViewEvents({ webContents: h.wc }, 7, 'persist:jar-a');
+  h.markers.markOperatorNavigation(7);
+  assert.equal(h.markers.hasOperatorNavigation(7), true);
+  h.wc.emit('did-navigate');
+  assert.equal(h.markers.hasOperatorNavigation(7), false);
 });

@@ -355,7 +355,13 @@ interface GoldfinchBridge {
 
   // --- tab lifecycle (Flight 3, Leg 1 — web tab WebContentsView substrate) ---
   /** Create a web tab view in main; returns the guest wcId (invoke). */
-  tabCreate(payload: { url: string; partition: string; trusted: boolean }): Promise<number>;
+  tabCreate(payload: {
+    url: string;
+    partition: string;
+    trusted: boolean;
+    scriptOpened?: boolean;
+    restoreHistory?: any;
+  }): Promise<number>;
   /** Close/destroy a web tab view (fire-and-forget). `stripIndex` (M09 F4 Leg 1,
    * optional/additive) is the tab's visual strip position at close time, snapshotted
    * pre-DOM-removal — rides to main for a closed-tab-stack entry's positional reopen.

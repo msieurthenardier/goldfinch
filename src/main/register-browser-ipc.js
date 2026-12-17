@@ -83,6 +83,9 @@ function registerBrowserIpc({
   // registrar built without it refuses every gesture (fail-closed).
   gestureWitness,
   popupRegistry,
+  // Mission 26 Flight 1 (DD14): the download policy's marker store; `internal-open-tab-in-jar` pushes its
+  // page-open FIFO entry (clicked) before the `open-tab` send. Optional: absent -> no push.
+  downloadMarkers,
   random = Math.random,
   logger = console,
   // Opt-in capture-lifecycle trace (`GOLDFINCH_VAULT_TRACE=1`), OFF by default and
@@ -799,6 +802,9 @@ function registerBrowserIpc({
     if (typeof payload.url !== 'string' || !isSafeTabUrl(payload.url)) {
       return { ok: false, error: 'open-tab-in-jar — bad-args' };
     }
+    // Mission 26 Flight 1 (DD14): the operator's own action on the jars page - the tab the chrome opens for it
+    // is stamped CLICKED, so a download in it is never taken for a page's script-opened tab.
+    downloadMarkers?.pushPageOpen(payload.url, true);
     getChromeContents()?.send('open-tab', { url: payload.url, openerPartition: entry.partition });
     return { ok: true };
   });

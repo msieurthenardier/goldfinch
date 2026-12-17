@@ -46,6 +46,49 @@
 //                     path). `#status`: awaiting-approval / delivering /
 //                     acked / no-opener.
 //
+//   (Mission 26 F1 L1 — download/PDF premise spike endpoints; every one of
+//   them is logged with method + cookie presence, see below.)
+//   GET /doc-octet.pdf — the same PDF bytes as `application/octet-stream` with
+//                     `Content-Disposition: attachment; filename="doc-octet.pdf"`.
+//   GET /doc-cookie.pdf — the PDF as an attachment ONLY when the `gf_pdf=1`
+//                     cookie is present (set by /pdf-links.html), else 403 text.
+//   GET|POST /doc-post.pdf — POST -> attachment PDF; GET -> 405.
+//   GET /file.txt   — `text/plain` attachment (non-PDF download).
+//   GET /xframe.html — a page with an `<a id="dl" download href="/doc.pdf">`
+//                     link (framed by ?sframe=1 same-origin / ?xframe=<port>
+//                     cross-origin: run a second instance on another port and
+//                     it is reached as http://localhost:<port>/xframe.html).
+//   GET /pdf-links.html — sets the `gf_pdf=1` cookie; holds: `#dl-cookie`
+//                     (`<a download>` -> /doc-cookie.pdf), `#post-form` +
+//                     `#post-submit` (POST /doc-post.pdf), `#link-txt`
+//                     (/file.txt), `#link-blank-txt` (target=_blank),
+//                     `#btn-open-txt` (window.open('/file.txt')),
+//                     `#link-redirect-txt` (/redirect-302?to=/file.txt),
+//                     `#btn-blob` (blob: download, immediate),
+//                     `#btn-blob-late` (blob: download after 6.5 s), `#link-attach`
+//                     (/doc-attachment.pdf), `#link-octet` (/doc-octet.pdf), `#dl-txt`
+//                     (`<a download>` -> /file.txt). Query switches:
+//                     ?auto=pdf|txt (script-click #dl-cookie / #dl-txt 1 s after
+//                     load, no gesture), ?auto=open (script window.open
+//                     ('/file.txt') after 1 s), ?auto=nav (location.href =
+//                     '/doc-attachment.pdf' after 1 s), ?refresh=1 (meta refresh
+//                     to /file.txt), ?frame=1 (<iframe src=/doc-attachment.pdf>),
+//                     ?frame=redirect (<iframe src=/redirect-302?to=
+//                     /doc-attachment.pdf>), ?sframe=1 (<iframe src=
+//                     /xframe.html>), ?xframe=<port> (<iframe src=
+//                     http://localhost:<port>/xframe.html>); adding `xauto=1`
+//                     makes the framed page script-click its own link after 1 s
+//                     (no gesture; the apparatus cannot click into a cross-site frame).
+//   (Mission 26 F1 L2) `#btn-popup-txt` opens /file.txt as a popup (window features);
+//                     ?auto=popup does the same with no click after 1 s; ?auto=back calls
+//                     history.back() after 1 s.
+//   GET /flip?key=K&kind=txt|pdf[&auto=back|reload] — the FIRST request for K answers an HTML page
+//                     (auto=back: navigates to /pdf-links.html?auto=back, which goes back; auto=reload:
+//                     location.reload() after 1 s); every later request answers an attachment (txt or
+//                     PDF). Use a fresh K per run (counts live in memory).
+//   Every log line carries `method` and `cookie` (true when a `gf_pdf` cookie
+//   arrived; the cookie value is never logged).
+//
 // Usage: node serve.mjs --port <port> [--log <path>]
 // (--log is optional here, unlike the cross-jar-fetch precedent: the
 // fullscreen spec asserts nothing about request arrival. The JSONL log format
@@ -343,6 +386,85 @@ function parseRange(rangeHeader, totalLength) {
   return { start, end };
 }
 
+// --- Mission 26 F1 L1: download / PDF premise-spike pages ---
+
+const XFRAME_PAGE = `<!doctype html>
+<html><head><meta charset="utf-8"><title>xframe fixture</title>
+<style>body{font-family:sans-serif;margin:8px;background:#fff7e0}a{display:block;font-size:20px;padding:12px}</style></head>
+<body><a id="dl" download href="/doc.pdf">framed download link (/doc.pdf)</a>
+<script>if (location.search.includes('auto=1')) setTimeout(() => document.getElementById('dl').click(), 1000);</script>
+</body></html>
+`;
+
+function buildLinksPage(query) {
+  const auto = query.get('auto');
+  const frames = [];
+  const frame = query.get('frame');
+  if (frame === '1') frames.push('<iframe id="f-attach" src="/doc-attachment.pdf" width="400" height="120"></iframe>');
+  if (frame === 'redirect') {
+    frames.push('<iframe id="f-redirect" src="/redirect-302?to=/doc-attachment.pdf" width="400" height="120"></iframe>');
+  }
+  const xq = query.get('xauto') === '1' ? '?auto=1' : '';
+  if (query.get('sframe') === '1') frames.push(`<iframe id="f-same" src="/xframe.html${xq}" width="500" height="80"></iframe>`);
+  const xf = query.get('xframe');
+  if (xf && /^\d{2,5}$/.test(xf)) {
+    frames.push(`<iframe id="f-cross" src="http://localhost:${xf}/xframe.html${xq}" width="500" height="80"></iframe>`);
+  }
+  const refresh = query.get('refresh') === '1' ? '<meta http-equiv="refresh" content="1;url=/file.txt">' : '';
+  return `<!doctype html>
+<html><head><meta charset="utf-8"><title>pdf-links fixture</title>${refresh}
+<style>
+  body{font-family:sans-serif;margin:12px;background:#f5f5f5}
+  a,button,input{display:block;font-size:18px;padding:8px 12px;margin:6px 0}
+  form{margin:6px 0}
+</style></head>
+<body>
+<h1>PDF links fixture</h1>
+<a id="link-attach" href="/doc-attachment.pdf">link: /doc-attachment.pdf</a>
+<a id="link-octet" href="/doc-octet.pdf">link: /doc-octet.pdf</a>
+<a id="dl-cookie" download href="/doc-cookie.pdf">download link: /doc-cookie.pdf (needs cookie)</a>
+<form id="post-form" method="POST" action="/doc-post.pdf"><input id="post-submit" type="submit" value="POST /doc-post.pdf"></form>
+<a id="link-txt" href="/file.txt">link: /file.txt</a>
+<a id="dl-txt" download href="/file.txt">download link: /file.txt</a>
+<a id="link-blank-txt" target="_blank" href="/file.txt">target=_blank: /file.txt</a>
+<button id="btn-open-txt" type="button">window.open('/file.txt')</button>
+<button id="btn-popup-txt" type="button">window.open('/file.txt') as a popup (window features)</button>
+<a id="link-redirect-txt" href="/redirect-302?to=/file.txt">link: /redirect-302?to=/file.txt</a>
+<button id="btn-blob" type="button">blob: download (immediate)</button>
+<button id="btn-blob-late" type="button">blob: download (after 6.5 s)</button>
+${frames.join('\n')}
+<script>
+  function blobDownload(name) {
+    const b = new Blob(['gf-blob-text'], { type: 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  document.getElementById('btn-open-txt').addEventListener('click', () => window.open('/file.txt'));
+  document.getElementById('btn-popup-txt').addEventListener('click', () => {
+    window.open('/file.txt', 'gf-popup', 'width=420,height=360');
+  });
+  document.getElementById('btn-blob').addEventListener('click', () => blobDownload('gf-blob.txt'));
+  document.getElementById('btn-blob-late').addEventListener('click', () => {
+    setTimeout(() => blobDownload('gf-blob-late.txt'), 6500);
+  });
+  const auto = ${JSON.stringify(auto)};
+  if (auto === 'pdf') setTimeout(() => document.getElementById('dl-cookie').click(), 1000);
+  else if (auto === 'txt') setTimeout(() => document.getElementById('dl-txt').click(), 1000);
+  else if (auto === 'open') setTimeout(() => window.open('/file.txt'), 1000);
+  else if (auto === 'nav') setTimeout(() => { location.href = '/doc-attachment.pdf'; }, 1000);
+  else if (auto === 'popup') setTimeout(() => window.open('/file.txt', 'gf-popup', 'width=420,height=360'), 1000);
+  else if (auto === 'back') setTimeout(() => history.back(), 1000);
+</script>
+</body></html>
+`;
+}
+
+const flipCounts = new Map();
+
 // --- Request handling ---
 
 // --- Basic-auth checking for /protected (F1 L2) ---
@@ -382,11 +504,14 @@ const server = http.createServer((req, res) => {
 
   // /protected's auth disposition is computed BEFORE the log line so each
   // request's entry carries it (presence/validity/match only — never the value).
+  const hasPdfCookie = /(?:^|;\s*)gf_pdf=/.test(req.headers['cookie'] || '');
   const auth = pathname === '/protected' ? checkBasicAuth(req.headers['authorization']) : null;
 
   appendLog({
     ts: new Date().toISOString(),
+    method: req.method,
     path: pathname + url.search,
+    cookie: hasPdfCookie,
     range: rangeHeader,
     ...(auth ? { authPresent: auth.present, authValid: auth.valid, authMatched: auth.matched } : {}),
   });
@@ -463,6 +588,108 @@ const server = http.createServer((req, res) => {
       'Cache-Control': 'no-store',
     });
     res.end(DOC_PDF);
+    return;
+  }
+
+  if (pathname === '/doc-octet.pdf') {
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': DOC_PDF.length,
+      'Content-Disposition': 'attachment; filename="doc-octet.pdf"',
+      'Cache-Control': 'no-store',
+    });
+    res.end(DOC_PDF);
+    return;
+  }
+
+  if (pathname === '/doc-cookie.pdf') {
+    if (!hasPdfCookie) {
+      res.writeHead(403, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
+      res.end('forbidden: no gf_pdf cookie');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/pdf',
+      'Content-Length': DOC_PDF.length,
+      'Content-Disposition': 'attachment; filename="doc-cookie.pdf"',
+      'Cache-Control': 'no-store',
+    });
+    res.end(DOC_PDF);
+    return;
+  }
+
+  if (pathname === '/doc-post.pdf') {
+    if (req.method !== 'POST') {
+      res.writeHead(405, { 'Content-Type': 'text/plain', Allow: 'POST', 'Cache-Control': 'no-store' });
+      res.end('method not allowed');
+      return;
+    }
+    req.resume();
+    res.writeHead(200, {
+      'Content-Type': 'application/pdf',
+      'Content-Length': DOC_PDF.length,
+      'Content-Disposition': 'attachment; filename="doc-post.pdf"',
+      'Cache-Control': 'no-store',
+    });
+    res.end(DOC_PDF);
+    return;
+  }
+
+  if (pathname === '/file.txt') {
+    const body = 'goldfinch fixture text file\n';
+    res.writeHead(200, {
+      'Content-Type': 'text/plain',
+      'Content-Length': Buffer.byteLength(body),
+      'Content-Disposition': 'attachment; filename="file.txt"',
+      'Cache-Control': 'no-store',
+    });
+    res.end(body);
+    return;
+  }
+
+  if (pathname === '/xframe.html') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(XFRAME_PAGE);
+    return;
+  }
+
+  if (pathname === '/pdf-links.html') {
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Set-Cookie': 'gf_pdf=1; Path=/',
+      'Cache-Control': 'no-store',
+    });
+    res.end(buildLinksPage(url.searchParams));
+    return;
+  }
+
+  // Mission 26 F1 L2 (DD16): the first request for a key answers an HTML page, every later one answers
+  // an attachment, so a page's own history.back() / location.reload() lands on an attachment.
+  if (pathname === '/flip') {
+    const key = url.searchParams.get('key') || 'k';
+    const kind = url.searchParams.get('kind') === 'pdf' ? 'pdf' : 'txt';
+    const auto = url.searchParams.get('auto');
+    const n = (flipCounts.get(key) || 0) + 1;
+    flipCounts.set(key, n);
+    if (n === 1) {
+      const step =
+        auto === 'back'
+          ? "setTimeout(() => { location.href = '/pdf-links.html?auto=back'; }, 1000);"
+          : auto === 'reload'
+            ? 'setTimeout(() => location.reload(), 1000);'
+            : '';
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(`<!doctype html><html><head><meta charset="utf-8"><title>flip first</title></head><body><h1>flip first answer (${kind})</h1><script>${step}</script></body></html>`);
+      return;
+    }
+    const isPdf = kind === 'pdf';
+    res.writeHead(200, {
+      'Content-Type': isPdf ? 'application/pdf' : 'text/plain',
+      'Content-Length': isPdf ? DOC_PDF.length : 7,
+      'Content-Disposition': `attachment; filename="flip.${isPdf ? 'pdf' : 'txt'}"`,
+      'Cache-Control': 'no-store',
+    });
+    res.end(isPdf ? DOC_PDF : 'flipped');
     return;
   }
 

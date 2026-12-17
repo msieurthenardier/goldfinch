@@ -475,3 +475,43 @@ test('navigate: guest wcId under allowInternal:true → loadURL still called (gu
   assert.equal(wc.loadURLCalls.length, 1);
   assert.equal(wc.loadURLCalls[0], 'https://example.com');
 });
+
+// ---------------------------------------------------------------------------
+// Mission 26 Flight 1 (DD16): the four navigation ops write the operator-navigation mark
+// ---------------------------------------------------------------------------
+
+test('DD16: navigate / goBack / goForward / reload (and hard reload) each call markOperatorNavigation(wcId) before navigating', async () => {
+  const wc = makeGuestWc(10);
+  const marks = [];
+  const deps = {
+    fromId: (id) => (id === 10 ? wc : null),
+    chromeContents: null,
+    markOperatorNavigation: (id) => marks.push(id)
+  };
+  await navigate(10, 'https://example.com', deps);
+  goBack(10, deps);
+  goForward(10, deps);
+  reload(10, deps);
+  reload(10, deps, { ignoreCache: true });
+  assert.deepEqual(marks, [10, 10, 10, 10, 10]);
+});
+
+test('DD16: a refused navigate (unsafe URL, internal session) writes no mark; an absent dep is fine', async () => {
+  const marks = [];
+  const wc = makeGuestWc(10);
+  const internal = makeInternalWc(11);
+  const deps = {
+    fromId: (id) => (id === 10 ? wc : id === 11 ? internal : null),
+    chromeContents: null,
+    allowInternal: true,
+    markOperatorNavigation: (id) => marks.push(id)
+  };
+  await assert.rejects(() => navigate(10, 'javascript:alert(1)', deps));
+  await assert.rejects(() => navigate(11, 'https://example.com', deps));
+  assert.throws(() => goBack(11, deps));
+  assert.throws(() => reload(11, deps));
+  assert.deepEqual(marks, []);
+  const plain = { fromId: (id) => (id === 10 ? wc : null), chromeContents: null };
+  await navigate(10, 'https://example.com', plain);
+  assert.doesNotThrow(() => goBack(10, plain));
+});
