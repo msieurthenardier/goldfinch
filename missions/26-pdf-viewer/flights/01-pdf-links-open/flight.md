@@ -1,6 +1,6 @@
 # Flight: PDF Links Open in the Tab
 
-**Status**: landed
+**Status**: completed
 **Mission**: [PDFs Open in Goldfinch](../../mission.md)
 
 ## Contributing to Criteria
