@@ -293,3 +293,75 @@ test('scriptOpened: true with trusted: true refuses; false with trusted: true is
   assert.equal(validateTabCreate({ ...internal, scriptOpened: true }, deps), null);
   assert.ok(validateTabCreate({ ...internal, scriptOpened: false }, deps));
 });
+
+// ---------------------------------------------------------------------------
+// Mission 26 Flight 2 (leg `local-pdf-open`, AC 5): the `localPdf` branch, BEFORE the URL check.
+// ---------------------------------------------------------------------------
+
+const lp = { handle: 'a'.repeat(32) };
+const lpOk = { localPdf: lp, partition: 'burner:7', trusted: false };
+const lpDeps = (peek = (h) => h === lp.handle) => ({ ...deps, peekLocalPdfHandle: peek });
+
+test('localPdf: a valid create returns { …, localPdf: { handle } } and an empty url; others never carry the key', () => {
+  assert.deepEqual(validateTabCreate(lpOk, lpDeps()), {
+    url: '',
+    partition: 'burner:7',
+    trusted: false,
+    restoreHistory: null,
+    localPdf: { handle: lp.handle }
+  });
+  assert.equal(
+    'localPdf' in validateTabCreate({ url: 'https://a.test/', partition: 'burner:7', trusted: false }, lpDeps()),
+    false
+  );
+  // restoreHistory: null is "no restore", the same as absent
+  assert.notEqual(validateTabCreate({ ...lpOk, restoreHistory: null }, lpDeps()), null);
+});
+
+test('localPdf: every refusal returns null (the peek is consulted last)', () => {
+  const refused = [
+    ['no peek dep', lpOk, deps],
+    ['peek says no', lpOk, lpDeps(() => false)],
+    ['peek returns a truthy non-true', lpOk, lpDeps(() => 'yes')],
+    ['trusted true', { ...lpOk, trusted: true }, lpDeps()],
+    ['trusted missing', { localPdf: lp, partition: 'burner:7' }, lpDeps()],
+    ['a url beside it', { ...lpOk, url: 'https://a.test/' }, lpDeps()],
+    ['an empty url string beside it', { ...lpOk, url: '' }, lpDeps()],
+    ['restoreHistory', { ...lpOk, restoreHistory: { entries: [{ url: 'https://a.test/' }], index: 0 } }, lpDeps()],
+    ['scriptOpened true', { ...lpOk, scriptOpened: true }, lpDeps()],
+    ['scriptOpened false', { ...lpOk, scriptOpened: false }, lpDeps()],
+    ['a persist partition', { ...lpOk, partition: 'persist:goldfinch' }, lpDeps()],
+    ['a registered jar partition', { ...lpOk, partition: 'persist:container:work' }, lpDeps()],
+    ['no partition', { localPdf: lp, trusted: false }, lpDeps()],
+    ['the internal partition', { ...lpOk, partition: INTERNAL_PARTITION }, lpDeps()],
+    [
+      'a non-string handle (array)',
+      { ...lpOk, localPdf: { handle: [lp.handle] } },
+      lpDeps((h) => String(h) === lp.handle)
+    ],
+    [
+      'a non-string handle (object)',
+      { ...lpOk, localPdf: { handle: { toString: () => lp.handle } } },
+      lpDeps((h) => String(h) === lp.handle)
+    ],
+    ['a number handle', { ...lpOk, localPdf: { handle: 5 } }, lpDeps(() => true)],
+    ['an empty handle', { ...lpOk, localPdf: { handle: '' } }, lpDeps(() => true)],
+    ['an extra key on localPdf', { ...lpOk, localPdf: { handle: lp.handle, path: '/etc/passwd' } }, lpDeps()],
+    ['localPdf an array', { ...lpOk, localPdf: [lp.handle] }, lpDeps(() => true)],
+    ['localPdf a string', { ...lpOk, localPdf: lp.handle }, lpDeps(() => true)],
+    ['localPdf null', { ...lpOk, localPdf: null }, lpDeps(() => true)],
+    ['localPdf empty object', { ...lpOk, localPdf: {} }, lpDeps(() => true)]
+  ];
+  for (const [why, payload, d] of refused) assert.equal(validateTabCreate(payload, d), null, why);
+});
+
+test('localPdf: the peek never sees a non-string', () => {
+  const seen = [];
+  const d = lpDeps((h) => {
+    seen.push(h);
+    return true;
+  });
+  validateTabCreate({ ...lpOk, localPdf: { handle: ['x'] } }, d);
+  validateTabCreate({ ...lpOk, localPdf: { handle: { a: 1 } } }, d);
+  assert.deepEqual(seen, []);
+});

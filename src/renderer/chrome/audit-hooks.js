@@ -189,6 +189,7 @@ export function createAuditHooks({
       tabsToRight: 1,
       stackSize: 1,
       isInternal: false,
+      isLocalPdf: false,
       moveTargets
     });
     openOverlayMenu('tab-context', model, chromePointToSheet(r.left, r.bottom), 0);

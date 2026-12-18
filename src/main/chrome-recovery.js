@@ -183,7 +183,11 @@ function createChromeRecovery({ now = Date.now, logger, windowMs = 60_000, maxRe
       const title = titleFor(entry);
       // Favicon is a documented drop (it refreshes at the tab's next
       // navigation) — main never persisted one for the entry.
-      const payload = buildAdoptPayload({ wcId, url, title, favicon: null, container, trusted: !!entry.trusted }, wc);
+      const payload = buildAdoptPayload(
+        { wcId, url, title, favicon: null, container, trusted: !!entry.trusted },
+        wc,
+        entry
+      );
       payload.active = wcId === record.activeTabWcId;
       out.push(['adopt-tab', payload]);
       pushTabStateFor(record, wcId, entry, wc, send);

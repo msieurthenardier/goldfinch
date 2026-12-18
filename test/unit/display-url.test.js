@@ -68,26 +68,32 @@ test('capTitle: caps at 512, keeps shorter titles, never splits a surrogate pair
 test('displayUrl is applied only to what is displayed or stored (source-scan pin)', () => {
   const read = (p) => fs.readFileSync(path.join(__dirname, '..', '..', p), 'utf8');
   const gw = read('src/main/guest-wiring.js');
-  assert.match(gw, /sendToChrome\('tab-did-navigate',\s*\{\s*wcId,\s*url:\s*addressForChrome\(url\)\s*\}\)/);
+  // Mission 26 Flight 2: every pushed address goes through the ONE entry-aware helper, which for any
+  // entry that is not a local-PDF tab is `addressForChrome` byte for byte.
+  assert.match(gw, /sendToChrome\('tab-did-navigate',\s*\{[^}]*?url:\s*chromeAddressFor\(entry,\s*url\)/s);
   assert.match(
     gw,
-    /sendToChrome\('tab-did-navigate-in-page',\s*\{\s*wcId,\s*url:\s*addressForChrome\(wc\.getURL\(\)\)\s*\}\)/
+    /sendToChrome\('tab-did-navigate-in-page',\s*\{\s*wcId,\s*url:\s*chromeAddressFor\(inPageEntry,\s*wc\.getURL\(\)\)\s*\}\)/
   );
   // It must never wrap a URL handed to navigation, the snapshot or credential code.
   for (const f of ['src/main/session-snapshot.js', 'src/main/auth-challenges.js', 'src/main/closed-tab-capture.js']) {
     assert.doesNotMatch(read(f), /displayUrl/, f);
   }
   assert.doesNotMatch(read('src/main/register-tab-ipc.js'), /displayUrl\(/);
-  assert.match(gw, /sendToChrome\('tab-title',\s*\{\s*wcId,\s*title:\s*capTitle\(title\)\s*\}\)/);
-  assert.match(gw, /failure:\s*failureForChrome\(entry\.loadFailure\)/);
-  assert.match(read('src/main/register-tab-ipc.js'), /failure:\s*failureForChrome\(entry\.loadFailure\)/);
+  // Leg `local-pdf-chrome`: a local-PDF entry's 404 document titles itself with the token address.
+  assert.match(
+    gw,
+    /sendToChrome\('tab-title',\s*\{\s*wcId,\s*title:\s*capTitle\(\s*titleForEntry\(\s*resolveEntry\(\),\s*title\s*\)\s*\)\s*\}\)/
+  );
+  assert.match(gw, /failure:\s*failureForEntry\(entry,\s*entry\.loadFailure\)/);
+  assert.match(read('src/main/register-tab-ipc.js'), /failure:\s*failureForEntry\(entry,\s*entry\.loadFailure\)/);
   assert.match(read('src/main/history-recorder.js'), /displayUrl/);
   // Review fix C4: the crash push (both sites) and the window-move / recovery adopt payload.
-  assert.match(gw, /sendToChrome\('tab-crash',\s*\{\s*wcId,\s*crash:\s*crashForChrome\(entry\.crash\)\s*\}\)/);
-  assert.match(read('src/main/register-tab-ipc.js'), /crash:\s*crashForChrome\(entry\.crash\)/);
+  assert.match(gw, /sendToChrome\('tab-crash',\s*\{\s*wcId,\s*crash:\s*crashForEntry\(entry,\s*entry\.crash\)\s*\}\)/);
+  assert.match(read('src/main/register-tab-ipc.js'), /crash:\s*crashForEntry\(entry,\s*entry\.crash\)/);
   assert.match(
     read('src/main/move-tab-payload.js'),
-    /url:\s*addressForChrome\(\(live && live\.getURL\(\)\) \|\| p\.url\)/
+    /url:\s*chromeAddressFor\(entry,\s*\(live && live\.getURL\(\)\) \|\| p\.url\)/
   );
 });
 

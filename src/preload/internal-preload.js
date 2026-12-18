@@ -218,6 +218,18 @@ if (INTERNAL_ORIGINS.has(location.origin)) {
     defaultBrowserMakeDefault: () => ipcRenderer.invoke('default-browser:make-default'),
 
     /**
+     * Live default-PDF-viewer status (zero-argument; the OS is the source of truth).
+     * @returns {Promise<{ supported: boolean, reason: (string|null), isDefault: (boolean|null), platform: string }>}
+     */
+    defaultPdfViewerGetStatus: () => ipcRenderer.invoke('default-pdf-viewer:get-status'),
+
+    /**
+     * Perform the platform's make-default-PDF-viewer action (zero-argument; main decides the target).
+     * @returns {Promise<{ ok: boolean, status: { supported: boolean, reason: (string|null), isDefault: (boolean|null), platform: string } }>}
+     */
+    defaultPdfViewerMakeDefault: () => ipcRenderer.invoke('default-pdf-viewer:make-default'),
+
+    /**
      * Write text to the system clipboard (fallback when navigator.clipboard is
      * blocked at runtime under contextIsolation + sandbox — DD4). Pass
      * `{ secret: true }` for a secret value (e.g. a vault password) so main

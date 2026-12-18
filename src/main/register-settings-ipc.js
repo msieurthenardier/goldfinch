@@ -38,9 +38,17 @@ function registerSettingsIpc({
   getMcpServer,
   adminEnabled,
   defaultBrowser,
+  defaultPdfViewer,
   app,
   env = process.env
 }) {
+  if (
+    !defaultPdfViewer ||
+    typeof defaultPdfViewer.getStatus !== 'function' ||
+    typeof defaultPdfViewer.makeDefault !== 'function'
+  ) {
+    throw new Error('registerSettingsIpc: defaultPdfViewer is required (Mission 26 F2 leg 5, DD6)');
+  }
   if (!revealGate || typeof revealGate.confirm !== 'function') {
     throw new Error('registerSettingsIpc: revealGate is required (leg admin-reach, DD2)');
   }
@@ -170,6 +178,10 @@ function registerSettingsIpc({
   // argument after _event; nothing page-supplied reaches the module.
   registerInternalHandler(ipcMain, 'default-browser:get-status', () => defaultBrowser.getStatus());
   registerInternalHandler(ipcMain, 'default-browser:make-default', () => defaultBrowser.makeDefault());
+  // Default PDF viewer (Mission 26 F2 leg 5 / DD6): same shape. NOT gated by the reveal gate, per
+  // DD6 — one fixed xdg-mime command, no secret, no page input (every argument is ignored).
+  registerInternalHandler(ipcMain, 'default-pdf-viewer:get-status', () => defaultPdfViewer.getStatus());
+  registerInternalHandler(ipcMain, 'default-pdf-viewer:make-default', () => defaultPdfViewer.makeDefault());
   registerInternalHandler(ipcMain, 'automation:find-free-port', async () => ({ port: await freePortInRange() }));
 
   // clipboard:write is the generic internal clipboard sink: the vault's secret Copy

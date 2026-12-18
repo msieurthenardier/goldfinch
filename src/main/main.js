@@ -56,6 +56,9 @@ const { parseMediaProxyUrl } = require('../shared/media-proxy');
 const { INTERNAL_PARTITION } = require('../shared/internal-page');
 const { createMediaProxyHandler } = require('./media-proxy-handler');
 const { createMediaProxyTokens } = require('./media-proxy-tokens');
+const { createLocalPdfStore } = require('./local-pdf-store');
+const { createLocalPdfHandler } = require('./local-pdf-handler');
+const launchFilesModule = require('./launch-files');
 const { createRevealGate, createDocumentMarks } = require('./reveal-gate');
 const { createGateSenderResolvers } = require('./reveal-gate-senders');
 const { initProfileAndStores } = require('./init-profile');
@@ -142,6 +145,8 @@ const { registerSettingsIpc } = require('./register-settings-ipc');
 const { registerUpdateIpc } = require('./register-update-ipc');
 const { createUpdateChecker, decideUpdateCheck } = require('./update-check');
 const { createDefaultBrowser } = require('./default-browser');
+const { createDefaultPdfViewer } = require('./default-pdf-viewer');
+const { execFile } = require('node:child_process');
 const { registerVaultIpc } = require('./register-vault-ipc');
 const { registerBrowserIpc } = require('./register-browser-ipc');
 const { registerAppLifecycle } = require('./app-lifecycle');
@@ -255,7 +260,13 @@ for (const stream of [process.stdout, process.stderr]) {
 // the same structural trust argument as `goldfinch://` itself.
 protocol.registerSchemesAsPrivileged([
   { scheme: 'goldfinch', privileges: { standard: true, secure: true } },
-  { scheme: 'goldfinch-media', privileges: { stream: true } }
+  { scheme: 'goldfinch-media', privileges: { stream: true } },
+  // Mission 26 Flight 2 (leg `local-pdf-open`, DD1): the local-PDF scheme. `standard` gives the address a real
+  // host, which the viewer needs (and which a standard scheme LOWERCASES - the token is lowercase hex);
+  // `secure` makes it a secure context (without it the viewer's UI fails: measured in leg `local-pdf-spike`,
+  // row 6). NOT `stream`, `supportFetchAPI` or `corsEnabled` (a page's `fetch` is refused by CORS, by design).
+  // A handler exists ONLY on a local-PDF tab's own burner session (register-tab-ipc.js `tab-create`).
+  { scheme: 'goldfinch-file', privileges: { standard: true, secure: true } }
 ]);
 
 // Windows taskbar-pin identity (squawk 0002): claim the SAME AppUserModelID that
@@ -773,6 +784,17 @@ const injectedInput = createInjectedInput();
 // tab's media list arrives (register-browser-ipc.js), invalidated at navigation / destruction
 // (guest-wiring.js) and resolved by the proxy handler (app-lifecycle.js). Never logged.
 const mediaProxyTokens = createMediaProxyTokens();
+// Mission 26 Flight 2 (leg `local-pdf-open`): per-window handles from the OS intake, per-tab tokens minted at
+// create. Built once and handed to the intake, the create, the guest wiring and the window factory.
+const localPdfStore = createLocalPdfStore();
+const makeLocalPdfHandler = (partition) => createLocalPdfHandler({ fs, store: localPdfStore, partition });
+// The launch-file filters, bound to this platform, `path` and `fs` (the module itself stays injected).
+const launchFiles = {
+  extract: (argv) => launchFilesModule.extractLaunchFiles(argv, { platform: process.platform, path }),
+  filter: (candidates) => launchFilesModule.filterLaunchFiles(candidates, { platform: process.platform, path }),
+  admit: (candidate) => launchFilesModule.admitLaunchFile(candidate, { fs, path, platform: process.platform }),
+  displayNameOf: launchFilesModule.displayNameOf
+};
 // Mission 23 Flight 2 (leg `admin-reach`, DD2): the reveal gate. While an admin automation session is
 // attached - or script it evaluated in the calling internal page is still alive - reading a vault secret
 // or a cookie value, exporting a vault, or minting an automation key takes a native confirmation that no
@@ -1256,6 +1278,8 @@ const { createWindow } = createWindowFactory({
   createSavePromptManager,
   computeSavePromptBounds,
   getVaultHuman,
+  // Mission 26 Flight 2 (leg `local-pdf-open`): a closed window's unconsumed file handles are dropped.
+  dropLocalPdfHandles: (windowId) => localPdfStore.dropWindow(windowId),
   htmlFullscreen,
   // Fix 1 of leg `hat-and-alignment`: real input to the chrome view cancels a pending reveal confirmation
   // (injected input excluded through `injectedInput`).
@@ -1351,6 +1375,8 @@ const { wireGuestContents, wireTabViewEvents } = createGuestWiring({
   revealWindowInput: (win) => revealGate.windowInput(win),
   // Mission 23 Flight 1 (leg `jar-isolation`): the media-proxy token store (commit + destroy hooks).
   mediaProxyTokens,
+  // Mission 26 Flight 2 (leg `local-pdf-open`): the local-PDF token store (navigate-away revoke + destroy hook).
+  localPdfStore,
   // Mission 23 Flight 2 (leg `admin-reach`): the reveal gate's per-document state (commit + destroy hooks).
   documentMarks,
   // Mission 20 Flight 1 (DD1/AC7): the ONE two-axis visibility helper, owned by
@@ -1608,6 +1634,8 @@ registerTabIpc({
   popupRegistry,
   noteSessionPartition,
   downloadMarkers,
+  localPdfStore,
+  makeLocalPdfHandler,
   schedule: setTimeout,
   cancelScheduled: clearTimeout,
   scheduleSnapshot: scheduleSessionSnapshot,
@@ -2262,6 +2290,14 @@ registerSettingsIpc({
     platform: process.platform,
     env: process.env,
     logger: console
+  }),
+  defaultPdfViewer: createDefaultPdfViewer({
+    app,
+    shell,
+    execFile,
+    platform: process.platform,
+    env: process.env,
+    logger: console
   })
 });
 
@@ -2392,6 +2428,9 @@ registerAppLifecycle({
   parseMediaProxyUrl,
   // Mission 23 Flight 1 (leg `jar-isolation`): the ONE resolver the proxy handler asks - the token store.
   resolveMediaProxyToken: (token) => mediaProxyTokens.resolve(token),
+  // Mission 26 Flight 2 (leg `local-pdf-open`): the OS file intake (filters + admission) and the handle store.
+  launchFiles,
+  localPdfStore,
   // Mission 13 Flight 3 / Leg 3 (DD3): threaded so the web-contents-created
   // catch-all can apply the same session-aware URL-safety predicates as the
   // explicit guest wiring, without app-lifecycle.js gaining a require() of

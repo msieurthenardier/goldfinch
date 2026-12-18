@@ -142,6 +142,10 @@ export function createNavigationController(deps) {
     if (!tab) return;
     const s = input.trim();
     if (s === '') return;
+    // Mission 26 Flight 2 (leg `local-pdf-chrome`, DD3): on a local-PDF tab the bar shows the file's PATH, which
+    // is not a URL. Enter on the unchanged path (or an edit reverted to it) is a no-op - it must not search for
+    // the path or navigate the tab off its document. Any other text navigates normally. Runs BEFORE `toUrl`.
+    if (tab.localPdf && (input === tab.localPdf.displayPath || s === tab.localPdf.displayPath)) return;
     const url = toUrl(s);
     // Capture site 1/2 (DD3): capPendingQuery caps the query to PENDING_QUERY_MAX before it ever reaches the record.
     if (url == null) {

@@ -10,6 +10,7 @@ const {
   pushTabStateFor
 } = require('../../src/main/register-tab-ipc');
 const { eventFrom, makeTestGate } = require('../helpers/ipc-gate-fixture');
+const { createLocalPdfStore } = require('../../src/main/local-pdf-store');
 
 class FakeIpc {
   constructor() {
@@ -41,7 +42,19 @@ class FakeContents extends EventEmitter {
     this.id = id;
     this.log = log;
     this.mainFrame = { frameTreeNodeId: 1 };
-    this.session = { fakeSessionFor: id };
+    // Mission 26 Flight 2: a session with a recording `protocol`, for the local-PDF handler install.
+    const handled = new Map();
+    this.session = {
+      fakeSessionFor: id,
+      protocol: {
+        handled,
+        isProtocolHandled: (scheme) => handled.has(scheme),
+        handle: (scheme, fn) => {
+          if (handled.has(scheme)) throw new Error('already handled');
+          handled.set(scheme, fn);
+        }
+      }
+    };
     this.destroyed = false;
     this.focused = false;
     this.url = `https://tab-${id}.test/`;
@@ -3273,4 +3286,218 @@ test('DD14 end to end: an internal-open-tab-in-jar open (clicked: true) stamps t
     scriptOpened: true
   });
   assert.deepEqual(source.tabViews.get(wcId).pageOpened, { clicked: true });
+});
+
+// ---------------------------------------------------------------------------
+// Mission 26 Flight 2 (leg `local-pdf-open`, AC 5/6/9): the local-PDF create, THROUGH the real tab-create
+// handler and a real gate (not the validator alone).
+// ---------------------------------------------------------------------------
+
+function setupLocalPdf(extra = {}) {
+  const localPdfStore = createLocalPdfStore();
+  const handlerPartitions = [];
+  const h = setup({
+    localPdfStore,
+    makeLocalPdfHandler: (partition) => {
+      handlerPartitions.push(partition);
+      return async () => new Response(null, { status: 404 });
+    },
+    ...extra
+  });
+  const rec = h.makeRecord(1);
+  const handle = localPdfStore.addHandle(1, '/docs/real.pdf', '/docs/real.pdf', 'real.pdf');
+  const create = (payload, sender = rec.chromeView.webContents) => h.ipcMain.invoke('tab-create', sender, payload);
+  return { h, rec, store: localPdfStore, handle, create, handlerPartitions };
+}
+const lpPayload = (handle, extra = {}) => ({ localPdf: { handle }, partition: 'burner:900', trusted: false, ...extra });
+
+test('local-PDF create: builds ONE web view, mints and binds a token, installs the handler on that session, loads the token address', async () => {
+  const t = setupLocalPdf();
+  const wcId = await t.create(lpPayload(t.handle));
+  assert.equal(typeof wcId, 'number');
+  assert.equal(t.h.views.length, 1);
+  const view = t.h.views[0];
+  const prefs = view.opts.webPreferences;
+  assert.equal(prefs.partition, 'burner:900');
+  assert.equal(prefs.contextIsolation, false);
+  assert.equal(prefs.sandbox, true);
+  assert.equal(prefs.nodeIntegration, false);
+  assert.equal(prefs.plugins, true, 'the viewer needs the plugin process');
+  assert.equal(prefs.preload, '/preload/web.js');
+  assert.deepEqual(t.handlerPartitions, ['burner:900']);
+  assert.equal(view.webContents.session.protocol.handled.has('goldfinch-file'), true);
+  // burner hardening still applies
+  assert.equal(
+    t.h.log.some((e) => e[0] === 'webrtc-policy' && e[2] === 'disable_non_proxied_udp'),
+    true
+  );
+  const entry = t.rec.tabViews.get(wcId);
+  assert.match(entry.localPdf.token, /^[0-9a-f]{48}$/);
+  assert.equal(entry.localPdf.displayPath, '/docs/real.pdf');
+  assert.equal(entry.localPdf.fileName, 'real.pdf');
+  assert.equal(entry.localPdf.address, `goldfinch-file://${entry.localPdf.token}/real.pdf`);
+  assert.equal(entry.lastRequestedUrl, entry.localPdf.address);
+  assert.equal(entry.trusted, false);
+  assert.deepEqual(t.store.resolve(entry.localPdf.token, 'burner:900'), {
+    path: '/docs/real.pdf',
+    fileName: 'real.pdf'
+  });
+  assert.equal(t.store.resolve(entry.localPdf.token, 'burner:901'), null);
+  const loads = t.h.log.filter((e) => e[0] === 'load');
+  assert.deepEqual(loads, [['load', wcId, entry.localPdf.address]], 'the one initial load');
+  assert.ok(t.h.log.findIndex((x) => x[0] === 'wire-tab') < t.h.log.findIndex((x) => x[0] === 'load'));
+  assert.equal(
+    t.h.log.some((e) => e[0] === 'restore'),
+    false
+  );
+});
+
+test('local-PDF create: a handle is used once', async () => {
+  const t = setupLocalPdf();
+  assert.equal(typeof (await t.create(lpPayload(t.handle))), 'number');
+  assert.equal(await t.create(lpPayload(t.handle, { partition: 'burner:901' })), null);
+  assert.equal(t.h.views.length, 1);
+});
+
+test('local-PDF create refusals return null and build NO view', async () => {
+  const t = setupLocalPdf();
+  const other = t.h.makeRecord(2);
+  const foreign = t.store.addHandle(2, '/docs/other.pdf', '/docs/other.pdf', 'other.pdf');
+  const cases = [
+    ['an array as the handle', lpPayload([t.handle])],
+    ['an object as the handle', lpPayload({ toString: () => t.handle })],
+    ['an unknown handle', lpPayload('f'.repeat(32))],
+    ["another window's handle", lpPayload(foreign)],
+    ['a trusted create carrying localPdf', { localPdf: { handle: t.handle }, partition: 'ignored', trusted: true }],
+    [
+      'restoreHistory with localPdf',
+      lpPayload(t.handle, { restoreHistory: { entries: [{ url: 'https://a.test/' }], index: 0 } })
+    ],
+    ['a url with localPdf', lpPayload(t.handle, { url: 'https://a.test/' })],
+    ['a persist partition', lpPayload(t.handle, { partition: 'persist:jar-a' })],
+    ['scriptOpened', lpPayload(t.handle, { scriptOpened: true })]
+  ];
+  for (const [why, payload] of cases) {
+    assert.equal(await t.create(payload), null, why);
+  }
+  assert.equal(await t.create(lpPayload(t.handle), { id: 'not-a-chrome' }), null, 'a sender with no window record');
+  assert.equal(t.h.views.length, 0, 'no view for any refusal');
+  assert.equal(t.store.peekHandle(t.handle, 1), true, 'the real handle survived every refusal');
+  assert.equal(t.store.peekHandle(foreign, 2), true, 'and so did the other window’s');
+  void other;
+});
+
+test('local-PDF create: the foreign window cannot take another window’s handle, but its own works', async () => {
+  const t = setupLocalPdf();
+  const other = t.h.makeRecord(2);
+  assert.equal(await t.create(lpPayload(t.handle), other.chromeView.webContents), null);
+  assert.equal(t.store.peekHandle(t.handle, 1), true);
+  const mine = t.store.addHandle(2, '/docs/o.pdf', '/docs/o.pdf', 'o.pdf');
+  assert.equal(typeof (await t.create(lpPayload(mine), other.chromeView.webContents)), 'number');
+});
+
+test('local-PDF create: a partition any live tab or popup already uses is refused', async () => {
+  const t = setupLocalPdf();
+  // a live tab in any window
+  const other = t.h.makeRecord(2);
+  other.tabViews.set(77, { view: {}, partition: 'burner:900', trusted: false });
+  assert.equal(await t.create(lpPayload(t.handle)), null, 'a tab of another window');
+  other.tabViews.delete(77);
+  // a popup of any window
+  t.h.popupEntries.push({ popupWcId: 88, openerWcId: 1, openerRecord: other, partition: 'burner:900' });
+  assert.equal(await t.create(lpPayload(t.handle)), null, 'a popup');
+  t.h.popupEntries.length = 0;
+  assert.equal(t.store.peekHandle(t.handle, 1), true, 'refusing for the partition does not consume the handle');
+  assert.equal(typeof (await t.create(lpPayload(t.handle))), 'number', 'a fresh partition works');
+  // and now that tab owns it
+  const again = t.store.addHandle(1, '/docs/b.pdf', '/docs/b.pdf', 'b.pdf');
+  assert.equal(await t.create(lpPayload(again)), null, 'the local PDF tab’s own partition');
+});
+
+test('local-PDF create: a handler that cannot be installed refuses the create and destroys the view', async () => {
+  for (const mode of ['already-handled', 'throws', 'factory-throws']) {
+    const store = createLocalPdfStore();
+    const h = setup({
+      localPdfStore: store,
+      makeLocalPdfHandler: () => {
+        if (mode === 'factory-throws') throw new Error('boom');
+        return () => {};
+      }
+    });
+    const rec = h.makeRecord(1);
+    const handle = store.addHandle(1, '/docs/real.pdf', '/docs/real.pdf', 'real.pdf');
+    // the NEXT view's session is pre-handled / throwing: patch the fake constructor's session through the log hook
+    const orig = h.views.push.bind(h.views);
+    h.views.push = (view) => {
+      if (mode === 'already-handled') view.webContents.session.protocol.handled.set('goldfinch-file', () => {});
+      if (mode === 'throws') {
+        view.webContents.session.protocol.handle = () => {
+          throw new Error('nope');
+        };
+      }
+      return orig(view);
+    };
+    const res = await h.ipcMain.invoke('tab-create', rec.chromeView.webContents, lpPayload(handle));
+    assert.equal(res, null, mode);
+    assert.equal(rec.tabViews.size, 0, mode);
+    assert.equal(
+      h.log.some((e) => e[0] === 'load'),
+      false,
+      `${mode}: nothing loaded`
+    );
+    assert.equal(h.views[0].webContents.destroyed, true, `${mode}: the view is destroyed`);
+    assert.equal(
+      h.log.some((e) => e[0] === 'add-view'),
+      false,
+      `${mode}: never attached`
+    );
+  }
+});
+
+test('local-PDF create without the store deps is refused', async () => {
+  const h = setup();
+  const rec = h.makeRecord(1);
+  assert.equal(await h.ipcMain.invoke('tab-create', rec.chromeView.webContents, lpPayload('a'.repeat(32))), null);
+  assert.equal(h.views.length, 0);
+});
+
+test('a plain create is unchanged: no localPdf field on the entry, no handler on its session', async () => {
+  const t = setupLocalPdf();
+  const wcId = await t.create({ url: 'https://example.test/', partition: 'burner:5', trusted: false });
+  assert.equal('localPdf' in t.rec.tabViews.get(wcId), false);
+  assert.equal(t.h.views[0].webContents.session.protocol.handled.size, 0);
+});
+
+test('AC 9: tab-history-snapshot answers null for a local-PDF entry (Duplicate and Reopen never see it) and still works for others', async () => {
+  const t = setupLocalPdf();
+  const pdf = await t.create(lpPayload(t.handle));
+  const web = await t.create({ url: 'https://example.test/', partition: 'burner:5', trusted: false });
+  const chrome = t.rec.chromeView.webContents;
+  assert.equal(await t.h.ipcMain.invoke('tab-history-snapshot', chrome, { webContentsId: pdf }), null);
+  assert.notEqual(await t.h.ipcMain.invoke('tab-history-snapshot', chrome, { webContentsId: web }), null);
+});
+
+test('AC 9: tab-navigate refuses a raw path for a web tab (isSafeTabUrl), so the chrome can never load /docs/a.pdf', async () => {
+  const h = setup();
+  const rec = h.makeRecord(1);
+  const view = h.addTab(rec, 321);
+  rec.activeTabWcId = 321;
+  // control: the same verb with a safe address loads, so the refusals below are not vacuous
+  h.ipcMain.send('tab-navigate', rec.chromeView.webContents, {
+    wcId: 321,
+    verb: 'loadURL',
+    args: ['https://example.test/']
+  });
+  const before = h.log.filter((e) => e[0] === 'load').length;
+  assert.equal(before, 1);
+  for (const raw of [
+    '/docs/a.pdf',
+    'C:\\x\\a.pdf',
+    'file:///docs/a.pdf',
+    'goldfinch-file://' + 'a'.repeat(48) + '/a.pdf'
+  ]) {
+    h.ipcMain.send('tab-navigate', rec.chromeView.webContents, { wcId: 321, verb: 'loadURL', args: [raw] });
+  }
+  assert.equal(h.log.filter((e) => e[0] === 'load').length, before, 'nothing else was loaded');
+  void view;
 });

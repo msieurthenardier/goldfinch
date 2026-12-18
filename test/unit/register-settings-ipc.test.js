@@ -37,6 +37,8 @@ test('settings registrar preserves bare chrome reads and guarded internal mutati
     'clipboard:write',
     'default-browser:get-status',
     'default-browser:make-default',
+    'default-pdf-viewer:get-status',
+    'default-pdf-viewer:make-default',
     'internal-settings-get',
     'internal-settings-set',
     'internal-shields-get',
@@ -174,7 +176,8 @@ test('chrome-welcome-set: a validator throw returns {ok:false, error} rather tha
     mintAdminKey: () => '',
     revokeAdminKey: () => {},
     getMcpServer: () => null,
-    adminEnabled: () => false
+    adminEnabled: () => false,
+    defaultPdfViewer: { getStatus: async () => ({}), makeDefault: async () => ({}) }
   });
   const result = await bare.get('chrome-welcome-set')(eventFrom(chromeSender), { key: 'homePage', value: 'not-a-url' });
   assert.deepEqual(result, { ok: false, error: 'invalid homePage' });
@@ -294,6 +297,18 @@ test('default-browser channels are internal handlers that ignore page arguments 
   assert.deepEqual(status, { fake: 'status', args: [] });
   const made = await h.invokeInternal('default-browser:make-default', 'ms-settings:evil', { x: 1 });
   assert.deepEqual(made, { fake: 'made', args: [] });
+  assert.equal(h.events.length, before, 'no settings write / broadcast');
+});
+
+test('default-pdf-viewer channels are internal handlers that ignore page arguments and never touch settings', async () => {
+  const h = makeSettingsIpcHarness();
+  assert.equal(h.bare.has('default-pdf-viewer:get-status'), false);
+  assert.equal(h.bare.has('default-pdf-viewer:make-default'), false);
+  const before = h.events.length;
+  const status = await h.invokeInternal('default-pdf-viewer:get-status', 'ms-settings:evil');
+  assert.deepEqual(status, { fake: 'pdf-status', args: [] });
+  const made = await h.invokeInternal('default-pdf-viewer:make-default', 'ms-settings:evil', { x: 1 });
+  assert.deepEqual(made, { fake: 'pdf-made', args: [] });
   assert.equal(h.events.length, before, 'no settings write / broadcast');
 });
 

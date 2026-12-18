@@ -71,6 +71,11 @@ function registerAppLifecycle({
   // boot-gated send used to deliver `open-external-urls`.
   extractLaunchUrls,
   filterLaunchUrls,
+  // Mission 26 Flight 2 (leg `local-pdf-open`, DD4): OS-handed FILES beside OS-handed URLs. `launchFiles`
+  // ({ extract, filter, admit, displayNameOf }, bound to this platform/path/fs in main.js) and the per-window
+  // handle store are both optional: absent -> no file is ever admitted (today's behavior).
+  launchFiles,
+  localPdfStore,
   queueChromeSend,
   isMcpAutomationEnabled,
   shouldBindAutomation,
@@ -221,7 +226,34 @@ function registerAppLifecycle({
   // record yet). After it, an arrival is delivered at once to the last-focused window.
   // Logs name only the COUNT: a URL's query string can carry secrets.
   let pendingLaunchUrls = filterLaunchUrls(extractLaunchUrls(argv));
+  // Mission 26 Flight 2 (leg `local-pdf-open`, DD4): the sibling buffer for FILES - ADMITTED paths only
+  // (absolute, regular, `.pdf`), behind the same `launchReady` gate. Never logged by name, only counted.
+  const MAX_PENDING_FILES = 20;
+  /** @type {Array<{ path: string, displayPath: string, fileName: string }>} */
+  let pendingLaunchFiles = [];
   let launchReady = false;
+
+  /**
+   * Candidate paths -> admitted files. The pure filter first (no filesystem), then the stat. Refusals are
+   * logged as a count only.
+   * @param {unknown[]} candidates
+   */
+  function admitLaunchFiles(candidates) {
+    if (!launchFiles || !localPdfStore) return [];
+    const paths = launchFiles.filter(candidates);
+    const admitted = [];
+    for (const candidate of paths) {
+      const file = launchFiles.admit(candidate);
+      if (file) admitted.push(file);
+    }
+    // A hostile or dev argv is mostly flags and `.`; only a candidate that LOOKED like a path and failed
+    // admission is worth a line, and the line is a count.
+    if (paths.length > admitted.length) {
+      logger.warn?.(`[launch-files] refused ${paths.length - admitted.length} file(s)`);
+    }
+    return admitted;
+  }
+  pendingLaunchFiles = admitLaunchFiles(launchFiles ? launchFiles.extract(argv) : []).slice(0, MAX_PENDING_FILES);
 
   function raiseWindow(rec) {
     // noteFocus is mandatory: WSLg's focus() emits no focus event.
@@ -239,25 +271,64 @@ function registerAppLifecycle({
     return registry.records().find((rec) => !rec.chromeRecoveryPaused) || null;
   }
 
-  function deliverLaunchUrls(urls) {
+  /**
+   * The window an OS hand-off is delivered to, raised; null when there is none (counted, never named).
+   * @param {number} count
+   */
+  function resolveDeliveryTarget(count) {
     let target;
     if (registry.records().length === 0) {
       // Resident-app zero-window state exists on darwin only; elsewhere it is reachable
       // just mid-quit (window-all-closed), where a new window would fight the quit.
       if (platform !== 'darwin') {
-        logger.warn?.(`[launch-urls] dropped ${urls.length} URL(s): no window`);
-        return;
+        logger.warn?.(`[launch-urls] dropped ${count} item(s): no window`);
+        return null;
       }
       target = createWindow({ noBootTab: true });
     } else {
       target = resolveLaunchTarget();
       if (!target) {
-        logger.warn?.(`[launch-urls] dropped ${urls.length} URL(s): no eligible window`);
-        return;
+        logger.warn?.(`[launch-urls] dropped ${count} item(s): no eligible window`);
+        return null;
       }
       raiseWindow(target);
     }
+    return target;
+  }
+
+  /**
+   * Register each admitted file under the target window and push `{ files: [{ handle, displayPath, fileName }] }`
+   * through the same boot-gated, owner-routed send as `open-external-urls`. The push carries NO token and no
+   * uncleaned path: the chrome trades a handle for a tab through `tab-create`.
+   * @param {any} target
+   * @param {Array<{ path: string, displayPath: string, fileName: string }>} files
+   */
+  function pushLaunchFiles(target, files) {
+    if (!localPdfStore || files.length === 0) return;
+    const windowId = target.win.id;
+    const pushed = [];
+    for (const file of files) {
+      const handle = localPdfStore.addHandle(windowId, file.path, file.displayPath, file.fileName);
+      if (!handle) continue;
+      pushed.push({
+        handle,
+        displayPath: file.displayPath,
+        fileName: launchFiles.displayNameOf(file.fileName)
+      });
+    }
+    if (pushed.length > 0) queueChromeSend(target, () => ['open-local-pdfs', { files: pushed }]);
+  }
+
+  function deliverLaunchUrls(urls) {
+    const target = resolveDeliveryTarget(urls.length);
+    if (!target) return;
     queueChromeSend(target, () => ['open-external-urls', { urls }]);
+  }
+
+  function deliverLaunchFiles(files) {
+    const target = resolveDeliveryTarget(files.length);
+    if (!target) return;
+    pushLaunchFiles(target, files);
   }
 
   function intakeLaunchUrls(candidates) {
@@ -270,12 +341,30 @@ function registerAppLifecycle({
     deliverLaunchUrls(urls);
   }
 
+  function intakeLaunchFiles(candidates) {
+    const files = admitLaunchFiles(candidates);
+    if (files.length === 0) return;
+    if (!launchReady) {
+      pendingLaunchFiles = [...pendingLaunchFiles, ...files].slice(0, MAX_PENDING_FILES);
+      return;
+    }
+    deliverLaunchFiles(files);
+  }
+
   // Top-level (before whenReady), beside 'login': a fast second launch can land before
   // ready, and macOS emits open-url during will-finish-launching.
-  app.on('second-instance', (_event, argv2) => intakeLaunchUrls(extractLaunchUrls(argv2)));
+  app.on('second-instance', (_event, argv2) => {
+    intakeLaunchUrls(extractLaunchUrls(argv2));
+    if (launchFiles) intakeLaunchFiles(launchFiles.extract(argv2));
+  });
   app.on('open-url', (event, url) => {
     event.preventDefault();
     intakeLaunchUrls([url]);
+  });
+  // macOS hands a double-clicked / dropped-on-the-Dock file here, possibly BEFORE ready (buffered above).
+  app.on('open-file', (event, filePath) => {
+    event.preventDefault();
+    intakeLaunchFiles([filePath]);
   });
 
   // Mission 23 Flight 1 (`ipc-gate-complete`): chrome class; a refused caller gets today's
@@ -348,6 +437,21 @@ function registerAppLifecycle({
     { value: { bootTab: true } }
   );
   gate.chrome.on('app-quit', () => app.quit());
+
+  // Mission 26 Flight 2 (leg `local-pdf-drop`, DD5): files dropped on the chrome. The preload sends the
+  // paths its own `webUtils.getPathForFile` produced; this is the SAME filter + admit + push as OS intake,
+  // delivered to the SENDER's own window (never last-focused). Not boot-gated by `launchReady`: a drop is a
+  // post-boot chrome event, and `queueChromeSend` gates on the window's own boot anyway. A non-array or a
+  // non-plain payload is refused before any element is read; non-strings are dropped by the filter before
+  // any comparison. Refusals log a count only (inside `admitLaunchFiles`).
+  gate.chrome.on('chrome-drop-files', (event, payload) => {
+    const rec = gate.requireChrome(event);
+    if (!rec) return;
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !Array.isArray(payload.paths)) return;
+    const files = admitLaunchFiles(payload.paths.slice(0, MAX_PENDING_FILES));
+    if (files.length === 0) return;
+    pushLaunchFiles(rec, files);
+  });
 
   // The recorder's pending title timers must not fire after `historyStore.close()` at will-quit, so
   // `before-quit` cancels them (the same quiesce idiom as the snapshot scheduler's flush).
@@ -423,7 +527,7 @@ function registerAppLifecycle({
     // Sortie 01 (DD3): with launch URLs pending, the URL tab IS the boot tab — no stray
     // home/welcome tab beside it. Peeked here (the one creation site); with no URLs the
     // calls stay exactly as before (createWindow() takes no argument).
-    const hasLaunchUrls = pendingLaunchUrls.length > 0;
+    const hasLaunchUrls = pendingLaunchUrls.length > 0 || pendingLaunchFiles.length > 0;
     const restoreSnapshot = settings.get('restoreSession') === true ? sessionStore.read() : null;
     // The FIRST record created gets the buffered URLs: create() marks every new window
     // last-focused, so after restoring N windows getLastFocused() would name the LAST.
@@ -442,6 +546,12 @@ function registerAppLifecycle({
       const urls = pendingLaunchUrls;
       pendingLaunchUrls = [];
       queueChromeSend(firstRec, () => ['open-external-urls', { urls }]);
+    }
+    // A URL and a file in one launch both arrive: the files go to the same first record, after the URLs.
+    if (pendingLaunchFiles.length > 0 && firstRec) {
+      const files = pendingLaunchFiles;
+      pendingLaunchFiles = [];
+      pushLaunchFiles(firstRec, files);
     }
 
     const devOverride = !app.isPackaged && isMcpAutomationEnabled(argv);

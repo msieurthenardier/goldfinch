@@ -80,7 +80,8 @@ test('opens tab-context with model derived from tab entry and caches', async () 
     stackSize: 3,
     isInternal: true,
     hasView: true,
-    moveTargets: [{ windowId: 2, label: 'W' }]
+    moveTargets: [{ windowId: 2, label: 'W' }],
+    isLocalPdf: false
   });
   assert.equal(opens.length, 1);
   assert.equal(opens[0][0], 'tab-context');
@@ -90,6 +91,20 @@ test('opens tab-context with model derived from tab entry and caches', async () 
   ctl.openTabContextMenu('x', anchor);
   assert.equal(models[1].hasView, false);
   assert.equal(models[1].isInternal, false);
+});
+
+test('a local-PDF tab threads isLocalPdf: true to the model; others false', () => {
+  const { ctl, models, anchor } = setup({
+    ids: ['a', 'p'],
+    tabs: [
+      ['a', { wcId: 7 }],
+      ['p', { wcId: 8, localPdf: { displayPath: '/docs/a.pdf' } }]
+    ]
+  });
+  ctl.openTabContextMenu('a', anchor);
+  ctl.openTabContextMenu('p', anchor);
+  assert.equal(models[0].isLocalPdf, false);
+  assert.equal(models[1].isLocalPdf, true);
 });
 
 test('tabCtx is the object openTabContextMenu mutates (identity)', () => {

@@ -1,6 +1,6 @@
 # Flight: Goldfinch as the System PDF Viewer
 
-**Status**: ready
+**Status**: in-flight
 **Mission**: [PDFs Open in Goldfinch](../../mission.md)
 
 ## Contributing to Criteria
@@ -207,11 +207,12 @@ A `.pdf` file on the operator's machine opens in a Goldfinch tab — from the op
 
 > **Note:** These are tentative suggestions, not commitments. Legs are planned and created one at a time as the flight progresses. This list will evolve based on discoveries during implementation.
 
-- [ ] `local-pdf-spike` — DD1/DD5/DD9/DD11 measurements (incl. `reload()` and `goBack` on the token tab against `guardNav`) on Electron 45.6.0 with temporary instrumentation (removed before landing); decision table and security assessment in the flight log; scratch fixture files; no product code.
-- [ ] `local-pdf-open` — scheme, token store, handler, `localPdf` create, display path + Enter guard + chip, OS intake (argv, second-instance, `open-file`), DD8 invariant, DD9 outcome, DD12 probes, `local-pdf` behavior spec, docs.
-- [ ] `local-pdf-drop` — DD5: toolbar / tab-strip drop through the chrome bridge; over-page drop only on Leg 1's witness.
-- [ ] `pdf-default-viewer` — DD6 module + Settings row + DD7 packaging (Windows offer-only via `installer.nsh`) + generated-file checks + drift guards + docs.
-- [ ] `hat-local-pdf` — packaged Linux (deb; AppImage once integrated) and Windows: open from the OS (cold and running), "Open with", the default-viewer control, drag-and-drop on the toolbar and over a page (incl. an upload zone — the page keeps it), non-PDF refused, the Windows `.pdf` default untouched by install and uninstall; Flight 1's three `[by-eye]` carry-overs.
+- [x] `local-pdf-spike` — DD1/DD5/DD9/DD11 measurements (incl. `reload()` and `goBack` on the token tab against `guardNav`) on Electron 45.6.0 with temporary instrumentation (removed before landing); decision table and security assessment in the flight log; scratch fixture files; no product code.
+- [x] `local-pdf-open` — the main-process half: scheme, handle/token store, handler, OS intake up to the `open-local-pdfs` push, the `localPdf` create, revocation, the display/security/privacy substitutions, persistence exclusions, the DD8 invariant, CLAUDE.md. *(Split from the original Leg 2 at leg design review, 2026-12-17.)*
+- [x] `local-pdf-chrome` — the chrome half: preload, external-urls controller, `createTab` `localPdf` branch, adopt flag, Enter guard, duplicate hidden, the chrome consumers of `tab.url` (bookmark star, suggestions, site-info, privacy-panel rows — "Local file"), the `local-pdf` behavior spec, README, `docs/dev-testing.md`, the full live smoke.
+- [x] `local-pdf-drop` — DD5 (Leg 1: no main-side witness, so toolbar / tab strip only): `Files` drop handled in the chrome preload's isolated world via `webUtils.getPathForFile`, one `gate.chrome` channel, main re-validation; a drop over a page stays the page's.
+- [x] `pdf-default-viewer` — DD6 module + Settings row + DD7 packaging (Windows offer-only via `installer.nsh`) + generated-file checks + drift guards + docs.
+- [ ] `hat-local-pdf` — packaged Linux (deb; AppImage once integrated) and Windows: open from the OS (cold and running), "Open with", the default-viewer control, drag-and-drop on the toolbar / tab strip, and over a page (incl. an upload zone) confirming the page keeps it, non-PDF refused, the Windows `.pdf` default untouched by install and uninstall; Flight 1's three `[by-eye]` carry-overs.
 
 ---
 

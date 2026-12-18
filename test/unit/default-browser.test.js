@@ -120,12 +120,16 @@ test('throwing deps yield ok:false and one log line, never throw', async () => {
   assert.equal(db.getStatus().isDefault, false);
 });
 
-test('exactly one openExternal( call site in src/**, in default-browser.js, with the module constant', () => {
+test('exactly two openExternal( call sites in src/** (default-browser.js, default-pdf-viewer.js), both with the shared constant', () => {
   const root = path.join(__dirname, '..', '..', 'src');
   const hits = [];
   for (const file of collectSources(root)) {
     const masked = maskComments(fs.readFileSync(file, 'utf8'));
     for (const m of masked.matchAll(/openExternal\(([^)]*)\)/g)) hits.push([path.basename(file), m[1].trim()]);
   }
-  assert.deepEqual(hits, [['default-browser.js', 'WIN_DEFAULT_APPS_URL']]);
+  // Mission 26 F2 leg 5: the default-PDF-viewer row reuses the SAME constant (never a second literal).
+  assert.deepEqual(hits.sort(), [
+    ['default-browser.js', 'WIN_DEFAULT_APPS_URL'],
+    ['default-pdf-viewer.js', 'WIN_DEFAULT_APPS_URL']
+  ]);
 });

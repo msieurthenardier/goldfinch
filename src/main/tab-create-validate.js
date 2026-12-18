@@ -39,16 +39,37 @@ function isAdmissibleTabPartition(partition, jarsList) {
  * @param {{
  *   isSafeTabUrl: (url: unknown) => boolean,
  *   isInternalPageUrl: (url: unknown) => boolean,
- *   jarsList: ReadonlyArray<{ partition?: unknown }>
+ *   jarsList: ReadonlyArray<{ partition?: unknown }>,
+ *   peekLocalPdfHandle?: (handle: string) => boolean
  * }} deps
  * @returns {{ url: string, partition: string | undefined, trusted: boolean, scriptOpened?: true,
+ *   localPdf?: { handle: string },
  *   restoreHistory: { entries: any[], index: number } | null } | null}
  */
-function validateTabCreate(payload, { isSafeTabUrl, isInternalPageUrl, jarsList }) {
+function validateTabCreate(payload, { isSafeTabUrl, isInternalPageUrl, jarsList, peekLocalPdfHandle }) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
-  const { url, partition, trusted, restoreHistory, scriptOpened } = payload;
+  const { url, partition, trusted, restoreHistory, scriptOpened, localPdf } = payload;
   // Exactly true / false: a truthy string must never select the internal branch.
   if (trusted !== true && trusted !== false) return null;
+  // Mission 26 Flight 2 (leg `local-pdf-open`): the local-PDF create. It runs BEFORE the URL check because it
+  // carries no URL - the address main loads is built from a token main mints, never from the payload. Nothing
+  // the page or the chrome says names a path: the handle was registered by main's own OS intake under THIS
+  // window, and `peekLocalPdfHandle` (built per call at the call site, so it resolves the sender's window)
+  // answers only for it. Whether the partition is unused is main's business (it needs the registry).
+  if (localPdf !== undefined) {
+    if (trusted !== false) return null;
+    if (!localPdf || typeof localPdf !== 'object' || Array.isArray(localPdf)) return null;
+    if (Object.keys(localPdf).length !== 1) return null;
+    const { handle } = localPdf;
+    // A non-string is rejected FIRST: the peek must never see an array or an object it could coerce.
+    if (typeof handle !== 'string' || handle === '') return null;
+    if (url !== undefined) return null;
+    if (scriptOpened !== undefined) return null;
+    if (restoreHistory !== undefined && restoreHistory !== null) return null;
+    if (!isBurnerPartition(partition)) return null;
+    if (typeof peekLocalPdfHandle !== 'function' || peekLocalPdfHandle(handle) !== true) return null;
+    return { url: '', partition, trusted: false, restoreHistory: null, localPdf: { handle } };
+  }
   // Mission 26 Flight 1 (DD14): `scriptOpened` (the chrome says a page opened this tab) is absent, true or false -
   // anything else refuses the create, and it never goes with a trusted create.
   if (scriptOpened !== undefined && scriptOpened !== true && scriptOpened !== false) return null;

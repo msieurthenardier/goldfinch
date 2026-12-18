@@ -71,7 +71,12 @@ SmartScreen and macOS Gatekeeper will still warn.
   built-in viewer — including ones a server marks as a download and links with a
   `download` attribute (a copy is not saved; use the viewer's Save button). A page
   that starts a download of its own accord, without a click, is blocked silently;
-  downloads you start (a click, the address bar, the media panel) still save. **OAuth-style
+  downloads you start (a click, the address bar, the media panel) still save. **A PDF
+you open from your computer** (a file handed to Goldfinch by the system, or a PDF you drag onto the tab strip or toolbar) opens in its own
+throwaway tab with the built-in viewer: the address bar shows the file's path, nothing
+about it is kept (not in history, not restored with your session), and if you leave the page
+and come Back, the tab says the page was not found; open the file again. A file that is
+not really a PDF is not opened. **OAuth-style
   popups work**: a sized/named `window.open` opens a real floating popup
   window in the opener's cookie jar with a live `window.opener` handle —
   sign-in result delivery and popup self-close included. A navigation that
@@ -249,6 +254,14 @@ SmartScreen and macOS Gatekeeper will still warn.
   client read access to its own jar's browsing-history memory. See
   [`docs/mcp-automation.md`](docs/mcp-automation.md) for the full consumer
   reference.
+
+### Make Goldfinch your PDF viewer
+
+Goldfinch offers itself as a PDF viewer and never makes itself the default without you choosing it. **Settings → Default PDF viewer** shows what applies on your system.
+
+- **Linux (the `.deb`):** the package declares PDFs, so Goldfinch appears under "Open with". The Settings button runs one fixed command (`xdg-mime default goldfinch.desktop application/pdf`) that sets it for your account only. The row reports what `xdg-mime query default application/pdf` answers, which is what `xdg-open` uses: "PDFs open in Goldfinch." A desktop that uses its own resolver may differ. The **AppImage** installs no desktop entry of its own, so the row says it cannot be set there. (If your desktop tool integrates an AppImage, it may create an entry that lists PDFs; that is harmless and only an offer.)
+- **Windows:** the installer adds Goldfinch to "Open with" for `.pdf` and to Windows Default apps, but never writes the default itself. The Settings button opens Default apps; choosing Goldfinch there is yours to do. The first "Open with" choice still asks you to confirm "Always".
+- **macOS:** Goldfinch is listed under Open with as an alternate viewer; Preview stays the default. In Finder, choose a PDF, then File › Get Info › Open with › Goldfinch › Change All. (macOS builds are not hand-verified.)
 
 ## Known limits
 

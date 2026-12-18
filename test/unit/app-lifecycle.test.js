@@ -59,7 +59,9 @@ function makeHarness({
   // the pre-existing static one-record fake (before-quit tests) is unchanged.
   trackRecords = false,
   // Sortie 01: restoreSession ON while sessionStore.read() returns null (no snapshot).
-  restoreOnNullSnapshot = false
+  restoreOnNullSnapshot = false,
+  // Mission 26 Flight 2: opt in to the OS FILE intake - `{ launchFiles, localPdfStore }`.
+  fileDeps = null
 } = {}) {
   const events = [];
   const appListeners = new Map();
@@ -257,6 +259,7 @@ function makeHarness({
     },
     extractLaunchUrls,
     filterLaunchUrls,
+    ...(fileDeps ? { launchFiles: fileDeps.launchFiles, localPdfStore: fileDeps.localPdfStore } : {}),
     queueChromeSend: (rec, build) => {
       const [channel, payload] = build();
       chromeSends.push({ rec, channel, payload });
@@ -1159,4 +1162,343 @@ test('app-quit quits for a window chrome and is dropped for a sender that is not
   assert.equal(quits(), 0, 'a null senderFrame is dropped');
   quit(eventFrom({ id: 'chrome' }));
   assert.equal(quits(), 1);
+});
+
+// ---------------------------------------------------------------------------
+// Mission 26 Flight 2 (leg `local-pdf-open`, DD4): the OS FILE intake beside the URL intake. Cold argv,
+// `second-instance` argv and macOS `open-file` feed one pending buffer behind the same `launchReady` gate;
+// delivery registers a handle per file under the target window and pushes `open-local-pdfs`.
+// ---------------------------------------------------------------------------
+
+const { createLocalPdfStore } = require('../../src/main/local-pdf-store');
+const launchFilesMod = require('../../src/main/launch-files');
+
+function makeFileDeps({ existing = ['/docs/a.pdf', '/docs/b.pdf', '/docs/c.pdf', '/docs/na\u00efve.pdf'] } = {}) {
+  const ctx = { platform: 'linux', path };
+  const fakeFs = {
+    statSync: (p) => {
+      if (!existing.includes(p)) throw new Error('ENOENT');
+      return { isFile: () => true };
+    },
+    realpathSync: (p) => p,
+    // the intake's magic check (leg `local-pdf-chrome`): every existing fixture file is a real PDF
+    constants: require('node:fs').constants,
+    openSync: () => 3,
+    readSync: (fd, buf) => buf.write('%PDF-'),
+    closeSync: () => {}
+  };
+  return {
+    localPdfStore: createLocalPdfStore(),
+    launchFiles: {
+      extract: (argv) => launchFilesMod.extractLaunchFiles(argv, ctx),
+      filter: (c) => launchFilesMod.filterLaunchFiles(c, ctx),
+      admit: (c) => launchFilesMod.admitLaunchFile(c, { fs: fakeFs, path, platform: 'linux' }),
+      displayNameOf: launchFilesMod.displayNameOf
+    }
+  };
+}
+const fileSends = (h) => h.chromeSends.filter((s) => s.channel === 'open-local-pdfs');
+const openFile = (h, p) => {
+  const ev = {
+    prevented: false,
+    preventDefault() {
+      this.prevented = true;
+    }
+  };
+  h.appListeners.get('open-file')(ev, p);
+  return ev;
+};
+
+test('cold argv: files are admitted, the window is noBootTab, and ONE open-local-pdfs push carries handle/displayPath/fileName only', async () => {
+  const fileDeps = makeFileDeps();
+  const h = makeHarness({
+    trackRecords: true,
+    fileDeps,
+    argv: ['exe', '--flag', '.', '/docs/a.pdf', '/docs/missing.pdf', 'relative.pdf']
+  });
+  await h.lifecycle.ready;
+  assert.deepEqual(h.created[0].options, { noBootTab: true });
+  assert.equal(fileSends(h).length, 1);
+  const { files } = fileSends(h)[0].payload;
+  assert.equal(files.length, 1);
+  assert.deepEqual(Object.keys(files[0]).sort(), ['displayPath', 'fileName', 'handle']);
+  assert.equal(files[0].displayPath, '/docs/a.pdf');
+  assert.equal(files[0].fileName, 'a.pdf');
+  assert.match(files[0].handle, /^[0-9a-f]{32}$/);
+  assert.equal(fileSends(h)[0].rec, h.created[0]);
+  assert.deepEqual(Object.keys(fileSends(h)[0].payload), ['files'], 'no token, no path field, nothing else');
+  // the handle is registered under the target window and nowhere else
+  assert.equal(fileDeps.localPdfStore.peekHandle(files[0].handle, h.created[0].win.id), true);
+  assert.equal(fileDeps.localPdfStore.peekHandle(files[0].handle, h.created[0].win.id + 1), false);
+  assert.equal(
+    h.warnLog.some((a) => String(a[0]).includes('/docs/')),
+    false,
+    'a refusal is a count, never a path'
+  );
+  assert.equal(
+    h.warnLog.some((a) => /refused 1 file/.test(String(a[0]))),
+    true
+  );
+});
+
+test('a URL and a file in one launch both arrive', async () => {
+  const h = makeHarness({ trackRecords: true, fileDeps: makeFileDeps(), argv: ['exe', A, '/docs/a.pdf'] });
+  await h.lifecycle.ready;
+  assert.deepEqual(h.created[0].options, { noBootTab: true });
+  assert.deepEqual(openSends(h)[0].payload, { urls: [A] });
+  assert.equal(fileSends(h)[0].payload.files.length, 1);
+  assert.equal(h.created.length, 1, 'one window for both');
+});
+
+test('files alone also make the boot window noBootTab; no files and no URLs does not', async () => {
+  const h = makeHarness({ trackRecords: true, fileDeps: makeFileDeps(), argv: ['exe', '/docs/a.pdf'] });
+  await h.lifecycle.ready;
+  assert.deepEqual(h.created[0].options, { noBootTab: true });
+  const none = makeHarness({ trackRecords: true, fileDeps: makeFileDeps(), argv: ['exe', '.', '--x'] });
+  await none.lifecycle.ready;
+  assert.equal(none.created[0].options, undefined);
+  assert.equal(fileSends(none).length, 0);
+});
+
+test('cold argv + restore with two saved windows: the FIRST restored record gets the files', async () => {
+  const restore = { windows: [{ tabs: [{ url: 'https://one.test/' }] }, { tabs: [{ url: 'https://two.test/' }] }] };
+  const h = makeHarness({ trackRecords: true, restore, fileDeps: makeFileDeps(), argv: ['exe', '/docs/a.pdf'] });
+  await h.lifecycle.ready;
+  assert.equal(fileSends(h).length, 1);
+  assert.equal(fileSends(h)[0].rec, h.created[0]);
+});
+
+test('pre-ready second-instance and open-file buffer (preventDefault on open-file), merge into the cold flush, cap at 20', async () => {
+  const fileDeps = makeFileDeps();
+  const h = makeHarness({ trackRecords: true, fileDeps, argv: ['exe', '/docs/a.pdf'] });
+  h.appListeners.get('second-instance')({}, ['exe', '/docs/b.pdf', '/docs/b.pdf']);
+  const ev = openFile(h, '/docs/c.pdf');
+  assert.equal(ev.prevented, true);
+  assert.deepEqual(h.raiseLog, [], 'pre-ready intake never touches the registry/window');
+  await h.lifecycle.ready;
+  assert.equal(fileSends(h).length, 1);
+  assert.deepEqual(
+    fileSends(h)[0].payload.files.map((f) => f.fileName),
+    ['a.pdf', 'b.pdf', 'b.pdf', 'c.pdf'],
+    'not de-duplicated: two opens are two tabs'
+  );
+  const many = makeFileDeps({ existing: Array.from({ length: 30 }, (_, i) => `/d/${i}.pdf`) });
+  const h2 = makeHarness({ trackRecords: true, fileDeps: many, argv: ['exe'] });
+  for (let i = 0; i < 3; i++) {
+    h2.appListeners.get('second-instance')({}, [
+      'exe',
+      ...Array.from({ length: 10 }, (_, j) => `/d/${i * 10 + j}.pdf`)
+    ]);
+  }
+  await h2.lifecycle.ready;
+  assert.equal(fileSends(h2)[0].payload.files.length, 20);
+});
+
+test('post-ready second-instance and open-file: raise, then register a handle and push to the last-focused window', async () => {
+  const fileDeps = makeFileDeps();
+  const h = makeHarness({ trackRecords: true, fileDeps });
+  await h.lifecycle.ready;
+  h.created[0].win.minimized = true;
+  h.appListeners.get('second-instance')({}, ['exe', '/docs/a.pdf']);
+  assert.deepEqual(h.raiseLog, [
+    ['restore', 10],
+    ['show', 10],
+    ['focus', 10],
+    ['noteFocus', 10],
+    ['send', 10]
+  ]);
+  assert.equal(fileSends(h)[0].payload.files[0].fileName, 'a.pdf');
+  openFile(h, '/docs/b.pdf');
+  assert.equal(fileSends(h).length, 2);
+  assert.equal(fileDeps.localPdfStore.peekHandle(fileSends(h)[1].payload.files[0].handle, 10), true);
+});
+
+test('hostile or non-PDF launch files: nothing sent, no window raised, nothing registered', async () => {
+  const fileDeps = makeFileDeps({ existing: ['/docs/notes.txt'] });
+  const h = makeHarness({ trackRecords: true, fileDeps });
+  await h.lifecycle.ready;
+  h.appListeners.get('second-instance')({}, [
+    'exe',
+    '/docs/notes.txt',
+    '\\\\host\\share\\a.pdf',
+    'file://evil/a.pdf',
+    '--flag'
+  ]);
+  openFile(h, 'C:\\a.pdf');
+  openFile(h, 5);
+  assert.equal(fileSends(h).length, 0);
+  assert.deepEqual(h.raiseLog, []);
+});
+
+test('without file deps the file intake is inert and the URL intake is unchanged', async () => {
+  const h = makeHarness({ trackRecords: true, argv: ['exe', '/docs/a.pdf', A] });
+  h.appListeners.get('second-instance')({}, ['exe', '/docs/b.pdf']);
+  openFile(h, '/docs/c.pdf');
+  await h.lifecycle.ready;
+  assert.equal(fileSends(h).length, 0);
+  assert.deepEqual(openSends(h)[0].payload, { urls: [A] });
+});
+
+test('a crash-paused chrome: the push is dropped, the handle stays (within the cap)', async () => {
+  const fileDeps = makeFileDeps();
+  const h = makeHarness({ trackRecords: true, fileDeps });
+  await h.lifecycle.ready;
+  h.created[0].chromeRecoveryPaused = true;
+  h.appListeners.get('second-instance')({}, ['exe', '/docs/a.pdf']);
+  assert.equal(fileSends(h).length, 0, 'no eligible window: nothing pushed and nothing registered');
+});
+
+// ---------------------------------------------------------------------------
+// Mission 26 Flight 2 (leg `local-pdf-drop`, DD5): `chrome-drop-files` - files dropped on the chrome. The
+// registration is a REAL gate (`makeTestGate`) `chrome` one-way listener that runs the SAME admit + push as OS
+// intake, delivered to the SENDER's window.
+// ---------------------------------------------------------------------------
+
+const DROP_FS_FILES = {
+  '/docs/real.pdf': { regular: true, magic: '%PDF-' },
+  '/docs/two.PDF': { regular: true, magic: '%PDF-' },
+  '/docs/fake.pdf': { regular: true, magic: 'hello' },
+  '/docs/report.txt': { regular: true, magic: '%PDF-' },
+  '/docs/folder.pdf': { regular: false, magic: '%PDF-' }
+};
+
+function makeDropDeps() {
+  const ctx = { platform: 'linux', path };
+  const fakeFs = {
+    statSync: (p) => {
+      const f = DROP_FS_FILES[p];
+      if (!f) throw new Error('ENOENT');
+      return { isFile: () => f.regular };
+    },
+    realpathSync: (p) => p,
+    constants: require('node:fs').constants,
+    openSync: (p) => p,
+    readSync: (fd, buf) => buf.write(DROP_FS_FILES[fd].magic),
+    closeSync: () => {}
+  };
+  return {
+    localPdfStore: createLocalPdfStore(),
+    launchFiles: {
+      extract: (argv) => launchFilesMod.extractLaunchFiles(argv, ctx),
+      filter: (c) => launchFilesMod.filterLaunchFiles(c, ctx),
+      admit: (c) => launchFilesMod.admitLaunchFile(c, { fs: fakeFs, path, platform: 'linux' }),
+      displayNameOf: launchFilesMod.displayNameOf
+    }
+  };
+}
+
+async function dropHarness({ asChrome = true } = {}) {
+  const fileDeps = makeDropDeps();
+  const h = makeHarness({ trackRecords: true, fileDeps });
+  await h.lifecycle.ready;
+  const sender = { win: { id: 7 } };
+  h.setBootRecord(asChrome ? sender : null);
+  const drop = (payload, event = eventFrom({})) => h.ipcListeners.get('chrome-drop-files')(event, payload);
+  return { h, fileDeps, sender, drop };
+}
+
+test('chrome-drop-files: one real PDF gives ONE push to the SENDER window with one handle under its id', async () => {
+  const { h, fileDeps, sender, drop } = await dropHarness();
+  drop({ paths: ['/docs/real.pdf'] });
+  const sends = fileSends(h);
+  assert.equal(sends.length, 1);
+  assert.equal(sends[0].rec, sender, 'the sender window, not last-focused');
+  const { files } = sends[0].payload;
+  assert.equal(files.length, 1);
+  assert.deepEqual(Object.keys(files[0]).sort(), ['displayPath', 'fileName', 'handle']);
+  assert.equal(files[0].displayPath, '/docs/real.pdf');
+  assert.equal(fileDeps.localPdfStore.peekHandle(files[0].handle, 7), true);
+  assert.equal(fileDeps.localPdfStore.peekHandle(files[0].handle, 8), false);
+});
+
+test('chrome-drop-files: a guest, a sheet and a null frame are refused (no push, no handle)', async () => {
+  const guest = await dropHarness({ asChrome: false });
+  guest.drop({ paths: ['/docs/real.pdf'] }, eventFrom({ id: 5 }));
+  guest.drop({ paths: ['/docs/real.pdf'] }, { sender: { id: 6 }, senderFrame: { origin: 'file://' } });
+  assert.equal(fileSends(guest.h).length, 0);
+  const chrome = await dropHarness();
+  chrome.drop({ paths: ['/docs/real.pdf'] }, { sender: {}, senderFrame: null });
+  chrome.drop({ paths: ['/docs/real.pdf'] }, { sender: {} });
+  assert.equal(fileSends(chrome.h).length, 0);
+});
+
+test('chrome-drop-files: a non-plain payload or non-array paths is refused before any element is read', async () => {
+  const { h, drop } = await dropHarness();
+  for (const payload of [
+    undefined,
+    null,
+    'x',
+    42,
+    ['/docs/real.pdf'],
+    { paths: '/docs/real.pdf' },
+    { paths: { 0: '/docs/real.pdf', length: 1 } },
+    { paths: { length: 1 } },
+    { path: ['/docs/real.pdf'] },
+    {}
+  ]) {
+    assert.doesNotThrow(() => drop(payload));
+  }
+  assert.equal(fileSends(h).length, 0);
+});
+
+test('chrome-drop-files: an array of arrays/objects/numbers is dropped by the real filter; the string still opens', async () => {
+  const { h, drop } = await dropHarness();
+  drop({ paths: [['/docs/real.pdf'], { toString: () => '/docs/real.pdf' }, 5, null, undefined, ''] });
+  assert.equal(fileSends(h).length, 0);
+  drop({ paths: [['/docs/real.pdf'], { x: 1 }, '/docs/real.pdf'] });
+  assert.equal(fileSends(h).length, 1);
+  assert.equal(fileSends(h)[0].payload.files.length, 1);
+});
+
+test('chrome-drop-files: empty list, fake.pdf, report.txt, a directory and a relative path give no push; .PDF is admitted', async () => {
+  const { h, drop } = await dropHarness();
+  drop({ paths: [] });
+  drop({ paths: ['/docs/fake.pdf'] });
+  drop({ paths: ['/docs/report.txt'] });
+  drop({ paths: ['/docs/folder.pdf'] });
+  drop({ paths: ['docs/real.pdf', './real.pdf', '../real.pdf'] });
+  assert.equal(fileSends(h).length, 0);
+  drop({ paths: ['/docs/two.PDF'] });
+  assert.equal(fileSends(h).length, 1);
+});
+
+test('chrome-drop-files: 25 paths are capped at 20 before admission', async () => {
+  const { h, drop } = await dropHarness();
+  const paths = [...Array.from({ length: 20 }, () => '/docs/missing.pdf'), '/docs/real.pdf', '/docs/real.pdf'];
+  drop({ paths });
+  assert.equal(fileSends(h).length, 0, 'the real files sat past the cap');
+  const many = Array.from({ length: 25 }, () => '/docs/real.pdf');
+  drop({ paths: many });
+  assert.equal(fileSends(h)[0].payload.files.length, 20);
+});
+
+test('chrome-drop-files: refusals log a count and never a path', async () => {
+  const { h, drop } = await dropHarness();
+  drop({ paths: ['/docs/fake.pdf', '/docs/report.txt', '/docs/folder.pdf'] });
+  assert.equal(
+    h.warnLog.some((a) => String(a[0]).includes('/docs/')),
+    false
+  );
+  assert.equal(
+    h.warnLog.some((a) => /refused \d+ file/.test(String(a[0]))),
+    true
+  );
+});
+
+test('chrome-drop-files: the handler calls the SAME admitLaunchFiles and pushLaunchFiles closures (no duplicated admit)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../../src/main/app-lifecycle.js'), 'utf8');
+  const handlerRe = /gate\.chrome\.on\(\s*'chrome-drop-files'[\s\S]*?\n {2}\}\);/;
+  const body = handlerRe.exec(src);
+  assert.ok(body, 'handler found');
+  const ok = (text) => /admitLaunchFiles\(/.test(text) && /pushLaunchFiles\(\s*rec\s*,/.test(text);
+  assert.equal(ok(body[0]), true);
+  // the shared intake is not re-implemented here
+  assert.equal(/launchFiles\.(filter|admit)\(/.test(body[0]), false);
+  // mutations flip the pin
+  const noAdmit = src.replace(/admitLaunchFiles\(payload\.paths/, 'launchFiles.admit(payload.paths');
+  assert.notEqual(noAdmit, src, 'admit mutation applied');
+  assert.equal(ok(handlerRe.exec(noAdmit)[0]), false);
+  const noPush = src.replace(/pushLaunchFiles\(rec,\s*files\)/, 'queueChromeSend(rec, files)');
+  assert.notEqual(noPush, src, 'push mutation applied');
+  assert.equal(ok(handlerRe.exec(noPush)[0]), false);
 });

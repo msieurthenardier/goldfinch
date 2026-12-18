@@ -408,3 +408,34 @@ test('buildRecoveryAdopts: re-pushes devtools-state-changed per tab with the act
     ]
   );
 });
+
+// Mission 26 Flight 2 (leg `local-pdf-open`, AC 7): a local-PDF entry's adopt carries the display path and the flag.
+test('buildRecoveryAdopts: a local-PDF entry adopts with its display path as the url and localPdf: { displayPath }; every re-push is path-only', () => {
+  const recovery = createChromeRecovery({ now: () => 1000 });
+  const token = 'c'.repeat(48);
+  const address = `goldfinch-file://${token}/a.pdf`;
+  const entry = makeEntry({
+    partition: 'burner:9',
+    wc: { url: address, title: 'a.pdf' },
+    lastRequestedUrl: address,
+    localPdf: { displayPath: '/docs/a.pdf', fileName: 'a.pdf', token, address },
+    crash: { reason: 'crashed', exitCode: 1, url: address },
+    loadFailure: { code: -2, name: 'ERR_FAILED', url: address }
+  });
+  const out = recovery.buildRecoveryAdopts(makeRecord([[1, entry]], 1), {
+    jarsList: [],
+    defaultJar: { id: 'default', name: 'Default', color: '#000' },
+    buildAdoptPayload
+  });
+  const adopt = out.find((o) => o[0] === 'adopt-tab')[1];
+  assert.equal(adopt.url, '/docs/a.pdf');
+  assert.deepEqual(adopt.localPdf, { displayPath: '/docs/a.pdf' });
+  assert.equal(JSON.stringify(out).includes(token), false, 'the token is in no recovery message');
+  // a plain entry carries no key
+  const plain = recovery.buildRecoveryAdopts(makeRecord([[1, makeEntry()]], 1), {
+    jarsList: [],
+    defaultJar: { id: 'default', name: 'Default', color: '#000' },
+    buildAdoptPayload
+  });
+  assert.equal('localPdf' in plain.find((o) => o[0] === 'adopt-tab')[1], false);
+});

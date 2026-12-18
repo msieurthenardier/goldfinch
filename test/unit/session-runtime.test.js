@@ -925,3 +925,101 @@ test('PDF rewrite: the third-party Set-Cookie accounting still runs before it (a
   const out = r.receive({ responseHeaders: headers });
   assert.deepEqual(out.responseHeaders['Set-Cookie'], ['a=1; Secure']);
 });
+
+// ---------------------------------------------------------------------------
+// Mission 26 Flight 2 (leg `local-pdf-open`, AC 7): a local-PDF tab's requests never reach the privacy panel.
+// ---------------------------------------------------------------------------
+
+function localPdfRig() {
+  const h = setup({ blockTrackers: true });
+  const { session, handlers } = fakeSession(h.log);
+  h.runtime.onSessionCreated(session);
+  const token = 'e'.repeat(48);
+  const address = `goldfinch-file://${token}/real.pdf`;
+  const push = () => {
+    h.flushPrivacy();
+    return h.chromeSends.filter((c) => c[0] === 'privacy-net').at(-1)?.[1].agg;
+  };
+  const before = (details) => handlers.beforeRequest({ webContentsId: 10, ...details }, () => {});
+  return { h, handlers, token, address, push, before };
+}
+
+test('local PDF: the main-frame request records NO first party (not the token) and no insecure flag', () => {
+  const r = localPdfRig();
+  r.before({ resourceType: 'mainFrame', url: r.address });
+  const agg = r.push();
+  assert.equal(agg.firstParty, '');
+  assert.equal(agg.secure, true, 'never "Not secure"');
+  assert.equal(JSON.stringify(r.h.chromeSends).includes(r.token), false, 'the token is in no privacy push');
+});
+
+test('local PDF: the viewer’s own requests count nothing (no total, no third party, no mixed content)', () => {
+  const r = localPdfRig();
+  r.before({ resourceType: 'mainFrame', url: r.address });
+  const viewer = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai';
+  for (let i = 0; i < 4; i++) {
+    r.before({ resourceType: 'subFrame', url: `${viewer}/index.html` });
+    r.before({ resourceType: 'script', url: `${viewer}/main.js` });
+    r.before({ resourceType: 'image', url: r.address });
+    r.before({ resourceType: 'xhr', url: 'https://tracker.test/x' });
+  }
+  const agg = r.push();
+  assert.equal(agg.total, 0);
+  assert.equal(agg.thirdPartyCount, 0);
+  assert.equal(agg.mixedContent, 0);
+  assert.equal(agg.blocked, 0);
+  assert.equal(agg.firstParty, '');
+});
+
+test('local PDF: the first-party fallback derives none for the token address or the local PDF tab’s requests (strip and block see no host)', () => {
+  const seen = [];
+  const h = setup({
+    shields: {
+      active: (kind, firstParty) => {
+        seen.push([kind, firstParty]);
+        return false;
+      },
+      stripUrl: (u) => u
+    }
+  });
+  const { session, handlers } = fakeSession(h.log);
+  h.runtime.onSessionCreated(session);
+  const token = 'f'.repeat(48);
+  const address = `goldfinch-file://${token}/real.pdf`;
+  handlers.beforeRequest({ webContentsId: 11, resourceType: 'mainFrame', url: address }, () => {});
+  handlers.beforeRequest(
+    { webContentsId: 11, resourceType: 'subFrame', url: 'chrome-extension://abc/index.html' },
+    () => {}
+  );
+  handlers.headersReceived(
+    { webContentsId: 11, resourceType: 'mainFrame', url: address, responseHeaders: {} },
+    () => {}
+  );
+  handlers.beforeSendHeaders(
+    { webContentsId: 11, resourceType: 'mainFrame', url: address, requestHeaders: {} },
+    () => {}
+  );
+  assert.equal(seen.length > 0, true);
+  for (const [, firstParty] of seen) assert.equal(firstParty, '', 'no first party, and never the token');
+});
+
+test('leaving the PDF: the next main-frame request replaces the aggregate and records normally', () => {
+  const r = localPdfRig();
+  r.before({ resourceType: 'mainFrame', url: r.address });
+  r.before({ resourceType: 'mainFrame', url: 'https://site.test/' });
+  r.before({ resourceType: 'image', url: 'https://tracker.test/p.gif' });
+  const agg = r.push();
+  assert.equal(agg.firstParty, 'site.test');
+  assert.equal(agg.total, 1);
+  assert.equal(agg.thirdPartyCount, 1);
+});
+
+test('a plain http tab is unchanged: the first party, security flag and third-party count still record', () => {
+  const r = localPdfRig();
+  r.before({ resourceType: 'mainFrame', url: 'http://site.test/' });
+  r.before({ resourceType: 'image', url: 'https://tracker.test/p.gif' });
+  const agg = r.push();
+  assert.equal(agg.firstParty, 'site.test');
+  assert.equal(agg.secure, false);
+  assert.equal(agg.thirdPartyCount, 1);
+});

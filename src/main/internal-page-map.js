@@ -23,6 +23,9 @@ function createInternalPageMap({ baseDir, path }) {
       '/search-engines.js': shared('search-engines.js'),
       // Sortie 01 leg 2: pure copy model for the Default browser row.
       '/default-browser-row-model.js': shared('default-browser-row-model.js'),
+      // Mission 26 F2 leg 5: the Default PDF viewer row's pure model and its controller (injected deps).
+      '/default-pdf-viewer-row-model.js': shared('default-pdf-viewer-row-model.js'),
+      '/settings-default-pdf-controller.js': rendererPage('settings-default-pdf-controller.js'),
       // Sortie 02 leg 2: pure model for the restart-to-apply Shields notes + Restart now.
       '/shields-isolation-model.js': shared('shields-isolation-model.js'),
       // Mission 23 F3 leg `update-notice`: the About section's notice model, and the

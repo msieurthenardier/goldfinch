@@ -93,7 +93,9 @@ export function createTabContextController(deps) {
       hasView: (tabs.get(id) || {}).wcId != null, // M16 F2 Leg 1 (DD7/DD8): no view → no dead move/duplicate controls
       // M09 F8 DD8: one flat "Move to window …" item per OTHER window. Push-cached
       // above, so this read stays synchronous.
-      moveTargets: moveTargetsCache.get()
+      moveTargets: moveTargetsCache.get(),
+      // Mission 26 Flight 2 (leg `local-pdf-chrome`): a local-PDF tab has nothing to duplicate.
+      isLocalPdf: !!(tabs.get(id) || {}).localPdf
     });
     openOverlayMenu('tab-context', model, chromePointToSheet(r.left, r.bottom), 0);
   }

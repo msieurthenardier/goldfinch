@@ -39,6 +39,8 @@ function createWindowFactory(deps) {
     registry,
     isAutomationEnabled,
     broadcastMoveTargetsChanged,
+    // Mission 26 Flight 2 (leg `local-pdf-open`): optional; drops a closed window's unconsumed file handles.
+    dropLocalPdfHandles,
     createFindOverlayManager,
     createMenuOverlayManager,
     createTearoffOverlayManager,
@@ -529,6 +531,7 @@ function createWindowFactory(deps) {
 
     onWindowClosed(win, (closedWinId) => {
       registry.remove(closedWinId);
+      dropLocalPdfHandles?.(closedWinId);
       broadcastMoveTargetsChanged();
       const chromeWc = chromeView.webContents;
       defer(() => {

@@ -44,8 +44,10 @@
 //     of the position.
 //   - `tab:reopen-closed` omitted when the closed-tab stack is empty
 //     (`stackSize === 0`).
-//   - `tab:duplicate` is ALWAYS present, even at a single tab (Chrome parity —
-//     duplicate has no cardinality precondition).
+//   - `tab:duplicate` is present even at a single tab (Chrome parity —
+//     duplicate has no cardinality precondition). It is omitted for a local-PDF tab
+//     (`isLocalPdf`, Mission 26 Flight 2): the tab's address is a file path, there is
+//     no history to copy, and main answers `null` for its history snapshot.
 //
 // Item types (the page-context-model registry vocabulary; no `note` type is
 // used here — every omission is a silent absence, never a note/disabled row):
@@ -53,7 +55,7 @@
 //   { type: 'separator' }         — role="separator", non-focusable, skipped by roving
 
 /**
- * @param {{ tabId?: string, isLastTab: boolean, tabsToRight: number, stackSize: number, isInternal?: boolean, hasView?: boolean, moveTargets?: Array<{ windowId: number, label: string }> }} params
+ * @param {{ tabId?: string, isLastTab: boolean, tabsToRight: number, stackSize: number, isInternal?: boolean, hasView?: boolean, isLocalPdf?: boolean, moveTargets?: Array<{ windowId: number, label: string }> }} params
  *   moveTargets — the OTHER open windows (M09 F8 DD8), each already captioned
  *   main-side from its active tab's title. This module stays PURE and
  *   Electron-free: it never reaches for a window list, it renders the one it is
@@ -61,6 +63,8 @@
  *   hasView (M16 F2 Leg 1, DD7/DD8) — a viewless welcome record has nothing
  *   to duplicate and cannot move (DD8); defaults `true` so every pre-Leg-1
  *   caller (including the a11y-audit synthetic model) is unaffected.
+ *   isLocalPdf (Mission 26 Flight 2, leg `local-pdf-chrome`) — a local-PDF tab has nothing to duplicate
+ *   (`tab:duplicate` omitted); defaults `false` so every other caller is unchanged.
  * @returns {Array<{ type: 'item', id: string, label: string } | { type: 'separator' }>}
  */
 export function tabContextModel({
@@ -69,6 +73,7 @@ export function tabContextModel({
   stackSize,
   isInternal = false,
   hasView = true,
+  isLocalPdf = false,
   moveTargets = []
 }) {
   /** @type {Array<{ type: 'item', id: string, label: string } | { type: 'separator' }>} */
@@ -98,9 +103,12 @@ export function tabContextModel({
   // move). move-new-window is ALSO omitted at isLastTab (sole-tab move to a
   // new window = no-op swap); move-window:* is NOT (M09 F10 L3 — a sole tab
   // may consolidate into an existing window, source then closes). ---
-  if (hasView) {
+  // The section's separator is emitted only when the section has an item: a local-PDF sole tab with no other
+  // window has none (no duplicate, no move), and must not leave a dangling separator.
+  const hasMove = !isInternal && (!isLastTab || (moveTargets || []).length > 0);
+  if (hasView && (!isLocalPdf || hasMove)) {
     sep();
-    item('tab:duplicate', 'Duplicate');
+    if (!isLocalPdf) item('tab:duplicate', 'Duplicate');
     if (!isInternal) {
       // move-new-window stays omitted for a SOLE tab (no-op window swap; M09 F6
       // DD5). move-window:* is NOT — a sole tab can now consolidate into another

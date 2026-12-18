@@ -30,7 +30,8 @@ import { neighbourAfterRemoval } from '../../shared/tab-order.js';
  *   crash?: { reason: string, exitCode: number, url: string } | null,
  *   hung?: boolean,
  *   hangDismissed?: boolean,
- *   security?: string | null
+ *   security?: string | null,
+ *   localPdf?: { displayPath: string }
  * }} Tab
  */
 
@@ -341,7 +342,14 @@ export function createTabController(deps) {
   function createTab(
     url,
     container = null,
-    { trusted = false, restoreHistory = null, insertAt = null, scriptOpened = false, background = false } = {}
+    {
+      trusted = false,
+      restoreHistory = null,
+      insertAt = null,
+      scriptOpened = false,
+      background = false,
+      localPdf = null
+    } = {}
   ) {
     // Defensive drag-cancel (M09 F2 Leg 2 Edge Case): the only tab-list mutation paths are
     // closeTab/createTab; either one invalidates a live drag's slotRects snapshot mid-gesture.
@@ -349,29 +357,56 @@ export function createTabController(deps) {
     // Provenance is the CALL SITE, never the URL: trusted is an explicit caller arg.
     // The untrusted branch validates with isSafeTabUrl (which rejects `goldfinch://`),
     // so web content reaching here via onOpenTab can never select the internal branch.
-    const ok = trusted ? isInternalPageUrl(url) : isSafeTabUrl(url);
-    if (!ok) return null;
+    // Mission 26 Flight 2 (leg `local-pdf-chrome`): a local-PDF create names a main-held handle, never a URL.
+    // It needs `url === null` and `trusted === false` and is checked BEFORE the URL gate; any other
+    // `localPdf` shape is refused. Everything without `localPdf` takes today's gate unchanged.
+    const localPdfOk =
+      !!localPdf &&
+      url === null &&
+      trusted === false &&
+      typeof localPdf.handle === 'string' &&
+      typeof localPdf.displayPath === 'string' &&
+      typeof localPdf.fileName === 'string';
+    if (localPdf) {
+      if (!localPdfOk) return null;
+    } else {
+      const ok = trusted ? isInternalPageUrl(url) : isSafeTabUrl(url);
+      if (!ok) return null;
+    }
     const id = `tab-${++ctx.tabSeq}`;
     // ⚠️ DATA-LOSS TRAP: the synthetic internal jar is set as the `jar` ITSELF — one object
     // that the webview `partition` attribute, `tab.container`, AND the dot logic all derive
     // from. If the partition were set to the internal string while tab.container stayed the
     // resolved default, a New Identity click on the Settings tab would wipe the user's real
     // `persist:goldfinch` jar (identity-new reads tab.container.partition).
-    const jar = trusted
-      ? { id: 'internal', name: internalJarName(url), color: '#9aa0ac', partition: window.goldfinch.internalPartition }
-      : container || resolveNewTabContainer(jarsClient.containers, jarsClient.defaultId) || jarsClient.makeBurner();
+    const jar = localPdf
+      ? jarsClient.makeBurner() // a fresh burner per file, ignoring any container (flight DD2)
+      : trusted
+        ? {
+            id: 'internal',
+            name: internalJarName(url),
+            color: '#9aa0ac',
+            partition: window.goldfinch.internalPartition
+          }
+        : container || resolveNewTabContainer(jarsClient.containers, jarsClient.defaultId) || jarsClient.makeBurner();
 
     // Strip-record construction extracted (M09 F6 Leg 4, review M3): shared with
     // the adopt-tab branch. The initial-title seed covers the reopen/duplicate
     // restoreHistory case (M09 F4 DD2 step 4 — the same condition as before).
     const tab = buildStripRecord({
       id,
-      url,
+      url: localPdf ? localPdf.displayPath : url,
       jar,
       trusted,
-      title:
-        restoreHistory && typeof restoreHistory.title === 'string' && restoreHistory.title ? restoreHistory.title : null
+      title: localPdf
+        ? localPdf.fileName
+        : restoreHistory && typeof restoreHistory.title === 'string' && restoreHistory.title
+          ? restoreHistory.title
+          : null
     });
+    // The chrome-side flag every surface reads (Enter guard, privacy panel, tab context menu). Kept current
+    // by this controller's own `onTabDidNavigate` listener and by adopt.
+    if (localPdf) tab.localPdf = { displayPath: localPdf.displayPath };
     // Renderer-local provenance for the window.close() gate (issue #119): true
     // only for tabs born from a page's window.open (the onOpenTab path). Not
     // persisted and not carried across move/adopt — a moved tab loses the flag
@@ -401,15 +436,24 @@ export function createTabController(deps) {
     // loadURL and call navigationHistory.restore() instead.
     window.goldfinch
       .tabCreate({
-        url,
+        ...(localPdf ? { localPdf: { handle: localPdf.handle } } : { url }),
         partition: jar.partition,
         trusted,
         // Mission 26 Flight 1 (DD14): only the onOpenTab path (a page's window.open / target=_blank, or the
         // jars page's own open) sets this; main stamps the new tab for the download policy.
         ...(scriptOpened ? { scriptOpened: true } : {}),
-        ...(restoreHistory ? { restoreHistory } : {})
+        ...(restoreHistory && !localPdf ? { restoreHistory } : {})
       })
       .then((wcId) => {
+        // A refused local-PDF create (stale handle, another window's, a failed handler) answers null: drop the
+        // strip record through the ordinary close (it skips `tabClose` for a null wcId) instead of leaving a
+        // live, activated tab with no view. A count only, never the path. Other creates never get null from
+        // the chrome's own calls, so their path is unchanged.
+        if (localPdf && typeof wcId !== 'number') {
+          console.warn('[tab] local PDF create refused');
+          if (tabs.has(tab.id)) closeTab(tab.id);
+          return;
+        }
         onViewCreated(tab, wcId);
       });
 
@@ -1160,6 +1204,31 @@ export function createTabController(deps) {
   // exist before any adopt-tab/tab-moved-away arrives.
   // ---------------------------------------------------------------------------
 
+  /**
+   * The chrome-side local-PDF flag from a main payload: `{ displayPath }` for a plain object with a string
+   * `displayPath`, else null (anything missing or malformed leaves the flag off).
+   * @param {any} v
+   * @returns {{ displayPath: string } | null}
+   */
+  function localPdfFlag(v) {
+    return v && typeof v === 'object' && !Array.isArray(v) && typeof v.displayPath === 'string'
+      ? { displayPath: v.displayPath }
+      : null;
+  }
+
+  // The flag follows every main-frame commit: `tab-did-navigate` carries `localPdf: { displayPath }` while the
+  // tab shows its PDF (and after Back to the revoked address), `null` once it has left, and no key at all for
+  // a tab that never was one. This controller's OWN listener (the preload's `on` allows several), so
+  // `renderer.js` gains no line.
+  window.goldfinch.onTabDidNavigate((payload) => {
+    if (!payload || typeof payload.wcId !== 'number' || !('localPdf' in payload)) return;
+    const tab = findTabByWcId(payload.wcId);
+    if (!tab) return;
+    const flag = localPdfFlag(payload.localPdf);
+    if (flag) tab.localPdf = flag;
+    else delete tab.localPdf;
+  });
+
   // adopt-tab (TARGET chrome): strip insertion WITHOUT createTab — the
   // webContents already lives (true re-parenting; construction is not an option).
   // The payload is everything the strip needs (H2/M4: main-authoritative
@@ -1190,6 +1259,9 @@ export function createTabController(deps) {
       trusted: !!payload.trusted,
       title: typeof payload.title === 'string' && payload.title ? payload.title : null
     });
+    // A moved or recovered local-PDF tab keeps its flag (main sends the display path, never the token).
+    const adoptedPdf = localPdfFlag(payload.localPdf);
+    if (adoptedPdf) tab.localPdf = adoptedPdf;
     // Direct wcId assignment (review M3): no tabCreate invoke, no provisioning
     // .then — the guest view was re-parented main-side before this send.
     tab.wcId = payload.wcId;

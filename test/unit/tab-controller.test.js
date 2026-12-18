@@ -77,6 +77,9 @@ function createHarness() {
     onTabMovedAway(fn) {
       callbacks.movedAway = fn;
     },
+    onTabDidNavigate(fn) {
+      callbacks.didNavigate = fn;
+    },
     onTriggerSendBounds(fn) {
       callbacks.bounds = fn;
     }
@@ -1125,4 +1128,182 @@ test('pointer close of the ONLY tab takes the openNewTab path without throwing',
   list[0].btn.listeners.get('click')(closeEvent());
   await settle();
   assert.ok(h.calls.filter(([n]) => n === 'tabCreate').length >= 2);
+});
+
+// ---------------------------------------------------------------------------
+// Mission 26 Flight 2 (leg `local-pdf-chrome`, AC 5/6): the `localPdf` create branch and the chrome-side flag.
+// ---------------------------------------------------------------------------
+
+const PDF = { handle: 'abc123', displayPath: '/docs/a b.pdf', fileName: 'a b.pdf' };
+
+test('local PDF create: a fresh burner, no url, the handle only, strip record seeded with path and file name', async () => {
+  const h = createHarness();
+  const controller = await loadController(h);
+  const tab = controller.createTab(null, null, { localPdf: PDF });
+  await settle();
+  const [, payload] = h.calls.find(([n]) => n === 'tabCreate');
+  assert.deepEqual(payload, { localPdf: { handle: 'abc123' }, partition: 'temp', trusted: false });
+  assert.equal('url' in payload, false);
+  assert.equal(tab.url, '/docs/a b.pdf');
+  assert.equal(tab.title, 'a b.pdf');
+  assert.deepEqual(tab.localPdf, { displayPath: '/docs/a b.pdf' });
+  assert.equal(tab.container.burner, true, 'a fresh burner, never the default jar');
+  assert.equal(tab.wcId, 100);
+});
+
+test('local PDF create ignores a container and never rides restoreHistory', async () => {
+  const h = createHarness();
+  const controller = await loadController(h);
+  controller.createTab(null, h.jar, { localPdf: PDF, restoreHistory: { entries: [], index: 0, title: 'x' } });
+  const [, payload] = h.calls.find(([n]) => n === 'tabCreate');
+  assert.equal(payload.partition, 'temp');
+  assert.equal('restoreHistory' in payload, false);
+});
+
+test('local PDF create is refused unless url === null, trusted === false and the three fields are strings', async () => {
+  const h = createHarness();
+  const controller = await loadController(h);
+  assert.equal(controller.createTab('https://e.test/', null, { localPdf: PDF }), null, 'a url beside localPdf');
+  assert.equal(controller.createTab(null, null, { localPdf: PDF, trusted: true }), null, 'trusted');
+  assert.equal(controller.createTab(undefined, null, { localPdf: PDF }), null, 'url undefined');
+  for (const bad of [
+    {},
+    { handle: 1, displayPath: 'p', fileName: 'f' },
+    { ...PDF, displayPath: ['p'] },
+    { ...PDF, fileName: null }
+  ]) {
+    assert.equal(controller.createTab(null, null, { localPdf: bad }), null);
+  }
+  assert.equal(h.calls.filter(([n]) => n === 'tabCreate').length, 0, 'no create was sent');
+  assert.equal(h.tabs.size, 0, 'no strip record was made');
+});
+
+test('every other path is unchanged: a null url without localPdf is still refused', async () => {
+  const h = createHarness();
+  const controller = await loadController(h);
+  assert.equal(controller.createTab(null, null), null);
+  assert.equal(controller.createTab(null, null, { trusted: true }), null);
+  const web = controller.createTab('https://e.test/');
+  assert.equal(h.calls.find(([n]) => n === 'tabCreate')[1].url, 'https://e.test/');
+  assert.equal('localPdf' in web, false);
+});
+
+test('a refused local-PDF create (null reply) removes the strip record, activates the neighbour, sends no tabClose', async () => {
+  const h = createHarness();
+  const controller = await loadController(h);
+  const first = controller.createTab('https://e.test/');
+  await settle();
+  const warns = [];
+  const realWarn = console.warn;
+  console.warn = (...a) => warns.push(a.join(' '));
+  try {
+    h.deps.window.goldfinch.tabCreate = (payload) => {
+      h.calls.push(['tabCreate', payload]);
+      return Promise.resolve(null);
+    };
+    const pdf = controller.createTab(null, null, { localPdf: PDF });
+    assert.equal(h.ctx.activeTabId, pdf.id, 'activated at once, like any create');
+    await settle();
+    assert.equal(h.tabs.has(pdf.id), false, 'the record is gone');
+    assert.equal(h.ctx.activeTabId, first.id, 'the neighbour is active');
+    assert.equal(h.calls.filter(([n]) => n === 'tabClose').length, 0);
+    assert.equal(warns.length, 1);
+    assert.equal(warns[0].includes('/docs'), false, 'a count, never the path');
+  } finally {
+    console.warn = realWarn;
+  }
+});
+
+test('a refused local-PDF create as the only tab opens a new tab (the window is never empty)', async () => {
+  const h = createHarness();
+  const controller = await loadController(h);
+  const realWarn = console.warn;
+  console.warn = () => {};
+  try {
+    h.deps.window.goldfinch.tabCreate = () => Promise.resolve(null);
+    controller.createTab(null, null, { localPdf: PDF });
+    await settle();
+    assert.equal(h.tabs.size, 1);
+    assert.equal([...h.tabs.values()][0].localPdf, undefined);
+  } finally {
+    console.warn = realWarn;
+  }
+});
+
+test('a refused create for a tab already closed does nothing (no second close)', async () => {
+  const h = createHarness();
+  const controller = await loadController(h);
+  const keep = controller.createTab('https://e.test/');
+  await settle();
+  const realWarn = console.warn;
+  console.warn = () => {};
+  try {
+    let resolve;
+    h.deps.window.goldfinch.tabCreate = () => new Promise((r) => (resolve = r));
+    const pdf = controller.createTab(null, null, { localPdf: PDF });
+    controller.closeTab(pdf.id);
+    resolve(null);
+    await settle();
+    assert.equal(h.calls.filter(([n]) => n === 'tabClose').length, 0, 'no wcId, no tabClose');
+    assert.ok(h.tabs.has(keep.id));
+  } finally {
+    console.warn = realWarn;
+  }
+});
+
+test('a local-PDF tab closed while its create is in flight is closed through the ordinary close IPC (the token dies with the view)', async () => {
+  const h = createHarness();
+  const controller = await loadController(h);
+  controller.createTab('https://e.test/');
+  await settle();
+  let resolve;
+  h.deps.window.goldfinch.tabCreate = () => new Promise((r) => (resolve = r));
+  const pdf = controller.createTab(null, null, { localPdf: PDF });
+  controller.closeTab(pdf.id);
+  resolve(555);
+  await settle();
+  assert.deepEqual(h.calls.filter(([n]) => n === 'tabClose').at(-1), ['tabClose', 555, -1, { skipCapture: true }]);
+});
+
+test('the flag follows tab-did-navigate: kept, cleared by null, restored after Back, untouched when the key is absent', async () => {
+  const h = createHarness();
+  const controller = await loadController(h);
+  const tab = controller.createTab(null, null, { localPdf: PDF });
+  await settle();
+  const nav = h.callbacks.didNavigate;
+  nav({ wcId: tab.wcId, url: '/docs/a b.pdf', localPdf: { displayPath: '/docs/a b.pdf' } });
+  assert.deepEqual(tab.localPdf, { displayPath: '/docs/a b.pdf' });
+  nav({ wcId: tab.wcId, url: 'https://e.test/', localPdf: null });
+  assert.equal('localPdf' in tab, false, 'navigate away clears it');
+  nav({ wcId: tab.wcId, url: '/docs/a b.pdf', localPdf: { displayPath: '/docs/a b.pdf' } });
+  assert.deepEqual(tab.localPdf, { displayPath: '/docs/a b.pdf' }, 'Back to the revoked address restores it');
+  nav({ wcId: tab.wcId, url: '/docs/a b.pdf' });
+  assert.ok(tab.localPdf, 'a payload with no localPdf key leaves the flag alone');
+  nav({ wcId: tab.wcId, url: 'x', localPdf: { displayPath: 5 } });
+  assert.equal('localPdf' in tab, false, 'a malformed value turns it off');
+  nav({ wcId: 99999, localPdf: { displayPath: 'x' } });
+  nav(null);
+  nav({ localPdf: null });
+});
+
+test('adopt (move and recovery re-adopt) carries the flag; a missing or malformed one leaves it off', async () => {
+  const h = createHarness();
+  await loadController(h);
+  const adopt = (wcId, localPdf) =>
+    h.callbacks.adopt({
+      wcId,
+      url: '/docs/a.pdf',
+      title: 'a.pdf',
+      favicon: null,
+      container: h.jar,
+      ...(localPdf === undefined ? {} : { localPdf })
+    });
+  adopt(901, { displayPath: '/docs/a.pdf' });
+  adopt(902, undefined);
+  adopt(903, null);
+  adopt(904, { displayPath: 7 });
+  adopt(905, ['x']);
+  const byWc = (id) => [...h.tabs.values()].find((t) => t.wcId === id);
+  assert.deepEqual(byWc(901).localPdf, { displayPath: '/docs/a.pdf' });
+  for (const id of [902, 903, 904, 905]) assert.equal('localPdf' in byWc(id), false, String(id));
 });

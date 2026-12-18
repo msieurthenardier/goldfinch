@@ -88,6 +88,8 @@ Operator rulings from planning (2026-12-16):
 - [ ] **Blocked no-click downloads give no sign** — operator ruling at Flight 1 planning (2026-12-17). Follow-up (a sortie candidate after this mission): a visible notice (downloads indicator or an address-bar icon) and a per-site "allow automatic downloads" pattern. Until then a page whose download is blocked looks broken with no explanation.
 - [ ] **User activation window** — Chromium counts a download as clicked for a few seconds after any real click, so one click on a hostile page lets it start downloads for that long; and a real click followed by a slow export (over ~5 s before the download starts) is blocked silently. Accepted at Flight 1 planning (2026-12-17); the follow-up's notice + allow pattern is the remedy.
 
+- [ ] **Annotated Save writes an empty file**: found in Flight 2 Leg 1 on 2026-12-17. The viewer's Save after an annotation goes through the system save picker, because Electron 45's defaults enable `PdfUseShowSaveFilePicker`. On this WSLg host the file it wrote was **0 bytes**, on http PDFs and local ones alike. It fires no `will-download`, so the download policy never sees it, and it bypasses the downloads folder. This was not caused by this mission. Next step: check it on Windows during the Flight 2 hands-on test (HAT), then decide whether it's a WSLg portal problem or needs fixing (for example, turning that feature off).
+
 ## Flights
 
 > **Note:** These are tentative suggestions, not commitments. Flights are planned and created one at a time as work progresses. This list will evolve based on discoveries during implementation.

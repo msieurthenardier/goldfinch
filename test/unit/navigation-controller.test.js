@@ -979,3 +979,93 @@ test('grep-AC: data-secure never appears in src/', () => {
   const out = execSync('grep -rn "data-secure" src/ || true', { cwd: path.join(__dirname, '../..') }).toString();
   assert.equal(out.trim(), '', 'data-secure must be fully replaced by data-security across src/');
 });
+
+// ---------------------------------------------------------------------------
+// Mission 26 Flight 2 (leg `local-pdf-chrome`, AC 7/8): the Enter guard and the surfaces a local-PDF tab reads.
+// ---------------------------------------------------------------------------
+
+const pdfTab = (displayPath, extra = {}) => ({
+  id: 'pdf',
+  internal: false,
+  wcId: 9,
+  url: displayPath,
+  container: { id: 'burner-1', burner: true },
+  localPdf: { displayPath },
+  ...extra
+});
+
+for (const [label, displayPath] of [
+  ['a POSIX path', '/docs/a.pdf'],
+  ['a path with a space', '/docs/my report.pdf'],
+  ['a Windows path', 'C:\\Users\\me\\a.pdf']
+]) {
+  test(`Enter guard: the unchanged ${label} is a no-op (no navigation, no search, no new tab)`, async () => {
+    const h = harness();
+    const controller = await create(h);
+    h.state.active = pdfTab(displayPath);
+    controller.navigate(displayPath);
+    controller.navigate(`  ${displayPath}  `);
+    assert.deepEqual(h.state.calls, []);
+  });
+}
+
+test('Enter guard: an edit reverted to the same text is a no-op; an edited value navigates normally', async () => {
+  const h = harness();
+  const controller = await create(h);
+  h.state.active = pdfTab('/docs/a.pdf');
+  controller.navigate('/docs/a.pdf');
+  assert.deepEqual(h.state.calls, [], 'reverted to the same text');
+  controller.navigate('https://example.test/');
+  assert.deepEqual(h.state.calls.pop(), ['navigate', { wcId: 9, verb: 'loadURL', args: ['https://example.test/'] }]);
+  controller.navigate('/docs/b.pdf');
+  assert.equal(h.state.calls.length, 1, 'a different path is an ordinary entry');
+});
+
+test('Enter guard: a tab WITHOUT the flag whose address equals a path is unchanged behavior', async () => {
+  const h = harness();
+  const controller = await create(h);
+  h.state.active = { id: 'web', internal: false, wcId: 9, url: '/docs/a.pdf', container: { id: 'jar' } };
+  controller.navigate('/docs/a.pdf');
+  assert.equal(h.state.calls.length, 1, 'no guard without the flag');
+});
+
+test('Enter guard sits before toUrl: it never even converts the path', async () => {
+  const h = harness();
+  let converted = 0;
+  const controller = await create({
+    ...h,
+    deps: {
+      ...h.deps,
+      buildSearchUrl: (...a) => {
+        converted += 1;
+        return buildSearchUrl(...a);
+      }
+    }
+  });
+  h.state.active = pdfTab('hello world.pdf');
+  controller.navigate('hello world.pdf');
+  assert.equal(converted, 0);
+  assert.deepEqual(h.state.calls, []);
+});
+
+test('a local-PDF tab: the star is inert (burner), suggestions never query, the chip claims neither secure nor insecure', async () => {
+  const h = harness();
+  const controller = await create(h);
+  const tab = pdfTab('/docs/a.pdf', { security: 'none' });
+  controller.refreshStar(tab);
+  assert.equal(h.els.star.classList.contains('hidden'), true);
+  h.state.active = tab;
+  h.ctx.activeTabId = 'pdf';
+  h.els.address.value = '/docs/a';
+  h.els.address.listeners.get('input')();
+  await new Promise((resolve) => setTimeout(resolve, 110));
+  assert.equal(
+    h.state.calls.some(([n]) => n === 'historySuggest' || n === 'bookmarksSuggest'),
+    false
+  );
+  for (const p of ['/docs/a.pdf', 'C:\\docs\\a.pdf']) {
+    controller.updateAddressChip(pdfTab(p, { security: 'none' }));
+    const sec = h.els.addressChip.attributes.get('data-security');
+    assert.ok(sec === undefined || sec === 'none', `${p}: ${sec}`);
+  }
+});
