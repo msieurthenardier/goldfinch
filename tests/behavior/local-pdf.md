@@ -1,9 +1,9 @@
 # Behavior Test: A PDF the Operating System Hands Over Opens in a Throwaway Tab
 
 **Slug**: `local-pdf`
-**Status**: draft
+**Status**: active
 **Created**: 2026-12-18
-**Last Run**: never (the Mission 26 Flight 2 Leg 3 live smoke exercised every step's mechanism once, by script, and is recorded in the flight log; this spec has not been run through `/behavior-test`)
+**Last Run**: 2026-12-18-17-00-44 — partial: 10/12 pass, 0 fail, 2 deferred to the HAT (steps 7 and 12, `[by-eye]`) ([run log](local-pdf/runs/2026-12-18-17-00-44.md))
 
 ## Intent
 
@@ -52,7 +52,7 @@ It is a behavior test and not a unit test because every claim is about a surface
 ## Out of Scope
 
 - The viewer's own Save click, the right-click tab menu, the sheet and the Wayland appearance: `[by-eye]`/HAT (the sheet is unobservable and the viewer is an out-of-process frame).
-- Making Goldfinch the system's default PDF handler (the installer's association, Settings' "make default", `xdg-mime`): Flight 3, HAT on Linux and Windows.
+- Making Goldfinch the system's default PDF handler (the installer's association, Settings' "make default", `xdg-mime`): Mission 26 Flight 2 Leg 5, verified in the `hat-local-pdf` leg on Linux and Windows.
 - macOS (no Mac is available; the flight's DD13 decides how that criterion is handled).
 - The unit-pinned mechanics (store, handler responses and ranges, the intake filter, revocation, the chrome-controller shapes): `test/unit/local-pdf-*.test.js`, `launch-files.test.js`, `external-urls-controller.test.js`, `tab-controller.test.js`, `navigation-controller.test.js`, `privacy-controller.test.js`.
 - A drop over a web page (it stays the page's: Goldfinch opens nothing; there is no main-side witness), a real cross-application drag on WSLg (none completes; Leg 1 row 18) and a launch or drop that carries more than 20 files.

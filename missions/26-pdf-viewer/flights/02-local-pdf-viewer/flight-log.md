@@ -459,3 +459,10 @@ Rejected: the proposed main-side `tab-navigate` backstop. The FD probe gave `new
     3. `chrome-drop-files` trusts chrome-supplied paths. Accepted: the files are admitted, magic-checked and capped.
     4. Test redundancy was spot-checked only.
   - No fix cycle was needed. Legs 1–5 → `completed`, committed as one flight commit.
+- **Behavior test `local-pdf` (2026-12-18, run `2026-12-18-17-00-44`, live, cold cache)**: partial — 10/12 pass, 0 fail, 2 inconclusive by design. Run log: `tests/behavior/local-pdf/runs/2026-12-18-17-00-44.md`.
+  - Steps 7 and 12 are "deferred to HAT": the viewer's Save, no Duplicate in the tab menu, and the real drags are `[by-eye]`. Step 12's synthetic-drop substitute passed.
+  - Spec Status went to `active`. Its Out of Scope line about the default handler was corrected from "Flight 3" to this flight's Leg 5 / HAT.
+  - Carried into `hat-local-pdf`:
+    1. Whether the padlock-like glyph beside the address field on a local-PDF tab reads as neutral. The chip carries no `data-security`.
+    2. The Validator's 10 spec-wording amendments, recorded in the run log, to apply after the HAT.
+  - The chrome `document.hasFocus()` read false on every Enter-no-op row. Each row's positive control proved the keys landed, so no row was blocked.
