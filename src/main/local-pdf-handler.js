@@ -7,7 +7,7 @@
 // Electron-free and injected-deps (`fs`, `store`) so the whole matrix runs under `node --test`.
 //
 // What it refuses (404, no body, never a file byte): a token that is not 48 lowercase hex characters (a
-// wrong-case host included), an unknown, revoked or unbound token, another partition's token, a file name
+// wrong-case host included), an unknown, revoked, suspended or unbound token, another partition's token, a file name
 // that is not the token's own, a path that is not a regular file when opened (directory, FIFO, device), a
 // file that does not start with `%PDF-`, and anything that cannot be opened. The file is opened ONCE and every
 // later decision reads that descriptor, so a path swapped after the check is not what is served. The

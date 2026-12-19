@@ -32,7 +32,8 @@ const {
   failureForEntry,
   crashForEntry,
   titleForEntry,
-  isSameLocalPdfAddress
+  isSameLocalPdfAddress,
+  ownLocalPdfDocumentFor
 } = require('./tab-entry-url');
 const { reclaimChromeFocus } = require('./reclaim-chrome-focus');
 // Leg `prompts-and-bounds`: what the chrome is SHOWN carries no user:pass@; navigation keeps the real URL.
@@ -174,7 +175,7 @@ function createGuestWiring(deps) {
     // absent -> nothing recorded (an offline harness is unaffected).
     downloadMarkers,
     // Mission 26 Flight 2 (leg `local-pdf-open`): the local-PDF handle/token store. A local-PDF tab's token is
-    // revoked when the tab leaves its address and when its contents is destroyed. Optional: absent -> nothing.
+    // suspended when the tab leaves its address (re-armed only by the chrome's own history verb) and deleted when its contents is destroyed. Optional: absent -> nothing.
     localPdfStore,
     logger
   } = deps;
@@ -614,6 +615,19 @@ function createGuestWiring(deps) {
     // record with no `tabViews` (offline test fakes that never touch this leg's
     // fields) or a torn-down/absent record both resolve `undefined`, never throw.
     const resolveEntry = () => registry.getWindowForGuest(wcId)?.tabViews?.get(wcId);
+    // Leg `local-pdf-history-rearm`: a local-PDF token serves only while this tab's document is its own address.
+    // Suspends every token of THIS contents except the one the current address names (rebuilt from the store's
+    // file name, so a different path under the same token does not count). A tab that never served a local PDF
+    // costs one property read. Never throws (a handler that threw would abort the rest of the event).
+    const suspendLocalPdfsExceptCurrent = (entry) => {
+      if (!localPdfStore || !entry || !(entry.localPdfSeen instanceof Map) || entry.localPdfSeen.size === 0) return;
+      try {
+        const own = ownLocalPdfDocumentFor(entry, wc.getURL(), localPdfStore, wcId);
+        localPdfStore.suspendAllForWc(wcId, own ? own.token : undefined);
+      } catch {
+        // a throwing read leaves the tokens as they are
+      }
+    };
 
     // Mission 23 Flight 1 (leg `vault-fill-trust`, revised DD4; corrected by Flight 2 leg `automation-input`):
     // main witnesses the guest's own REAL pointer input. `input-event` fires for every input the guest
@@ -724,6 +738,7 @@ function createGuestWiring(deps) {
     wc.on(
       'did-fail-load',
       guard((_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+        if (isMainFrame === true) suspendLocalPdfsExceptCurrent(resolveEntry());
         if (!shouldRecordLoadFailure({ errorCode, isMainFrame })) return;
         const owner = registry.getWindowForGuest(wcId);
         const entry = owner?.tabViews?.get(wcId);
@@ -905,29 +920,42 @@ function createGuestWiring(deps) {
         const url = entry ? effectiveUrl(entry) : wc.getURL();
         // Mission 26 Flight 2 (leg `local-pdf-open`, DD3/DD4): a local-PDF tab that commits any address other
         // than its own token address (scheme, host and path; the fragment ignored) has left the document the
-        // token serves: the token is revoked at once (a same-session sub-resource could otherwise still ask for
-        // it) and, unless the commit is the load-failure document, the tab stops being a local-PDF tab. A
-        // failure document revokes but keeps the flag, so the failed tab still shows its path, never the token.
+        // token serves: the token is SUSPENDED at once (leg `local-pdf-history-rearm`; the record stays), because a
+        // same-session sub-resource could otherwise still ask for it, and, unless the commit is the load-failure document, the tab stops being a local-PDF tab. A
+        // failure document suspends but keeps the flag, so the failed tab still shows its path, never the token.
         let wasLocalPdf = false;
         if (entry && entry.localPdf) {
           wasLocalPdf = true;
           const committed = wc.getURL();
           if (!isSameLocalPdfAddress(committed, entry.localPdf.address)) {
-            if (typeof entry.localPdf.token === 'string') localPdfStore?.revoke(entry.localPdf.token);
+            if (typeof entry.localPdf.token === 'string') localPdfStore?.suspend(entry.localPdf.token);
             if (!isChromeErrorUrl(committed)) entry.localPdf = null;
           }
         }
+        // Leg `local-pdf-history-rearm`: the token serves only while this tab's document is its own address.
+        // ORDER (pinned): leave check -> suspendLocalPdfsExceptCurrent -> restore.
+        suspendLocalPdfsExceptCurrent(entry);
         // Leg `local-pdf-chrome` (FD ruling 2026-12-18): a commit whose host is one this tab once served
-        // (Back to the revoked address, which 404s) RESTORES the flag - the path, never the token, and no live
-        // token - so the chrome keeps showing the path, Enter stays a no-op and Duplicate stays hidden. It runs
-        // AFTER the leave check above (a token-less flag fails `isSameLocalPdfAddress` and would be cleared
-        // again). Revocation is untouched: the store token stays dead.
+        // (Back to a suspended address, which 404s) RESTORES the flag - the path, never the token shown - so the
+        // chrome keeps showing the path, Enter stays a no-op and Duplicate stays hidden. It runs AFTER the
+        // leave check above (a token-less flag fails `isSameLocalPdfAddress` and would be cleared again). When
+        // the operator's own history step re-armed the token (`tab-navigate`), the restored flag carries the
+        // token and address again so the next leave suspends it; otherwise it is token-less.
         const seenPdfs = entry && entry.localPdfSeen instanceof Map ? entry.localPdfSeen : null;
         if (entry && seenPdfs && !entry.localPdf) {
           try {
+            const ownDoc = ownLocalPdfDocumentFor(entry, wc.getURL(), localPdfStore, wcId);
+            if (ownDoc && localPdfStore?.isLive(ownDoc.token, wcId) === true) {
+              entry.localPdf = {
+                displayPath: ownDoc.displayPath,
+                fileName: ownDoc.fileName,
+                token: ownDoc.token,
+                address: ownDoc.address
+              };
+            }
             const back = new URL(wc.getURL());
             const seenPath = back.protocol === 'goldfinch-file:' ? seenPdfs.get(back.host.toLowerCase()) : undefined;
-            if (typeof seenPath === 'string') {
+            if (typeof seenPath === 'string' && !entry.localPdf) {
               const leaf = back.pathname.split('/').pop() || '';
               let fileName = leaf;
               try {
@@ -1051,8 +1079,9 @@ function createGuestWiring(deps) {
     );
     wc.on(
       'did-navigate-in-page',
-      guard(() => {
+      guard((_event, _url, isMainFrame) => {
         const inPageEntry = resolveEntry();
+        if (isMainFrame !== false) suspendLocalPdfsExceptCurrent(inPageEntry);
         sendToChrome('tab-did-navigate-in-page', { wcId, url: chromeAddressFor(inPageEntry, wc.getURL()) });
         sendToChrome('tab-nav-state', {
           wcId,
@@ -1100,6 +1129,7 @@ function createGuestWiring(deps) {
     wc.on(
       'did-stop-loading',
       guard(() => {
+        suspendLocalPdfsExceptCurrent(resolveEntry());
         sendToChrome('tab-loading', { wcId, loading: false });
       })
     );

@@ -168,7 +168,48 @@ function isSameLocalPdfAddress(committed, tokenAddress) {
   }
 }
 
+/**
+ * Leg `local-pdf-history-rearm`: the token this tab itself once served that `url` names, else null. `url` must
+ * be a `goldfinch-file:` address whose (lowercased) host is a key of `entry.localPdfSeen`. Never throws.
+ * @param {{ localPdfSeen?: Map<string, string> | null } | null | undefined} entry
+ * @param {unknown} url
+ * @returns {string | null}
+ */
+function ownLocalPdfTokenFor(entry, url) {
+  if (!entry || !(entry.localPdfSeen instanceof Map) || typeof url !== 'string') return null;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'goldfinch-file:') return null;
+    const host = u.host.toLowerCase();
+    return entry.localPdfSeen.has(host) ? host : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The tab's own local-PDF document `url` names, with the address rebuilt as at create from the store's
+ * recorded file name: the token host, the exact path (fragment ignored) and the store's exact `wcId` binding
+ * must all agree. Anything else (a web address, another tab's token, a different path) is null.
+ * @param {{ localPdfSeen?: Map<string, string> | null } | null | undefined} entry
+ * @param {unknown} url
+ * @param {{ fileNameOf: (token: unknown, wcId: unknown) => string | null } | null | undefined} store
+ * @param {unknown} wcId
+ * @returns {{ token: string, address: string, fileName: string, displayPath: string } | null}
+ */
+function ownLocalPdfDocumentFor(entry, url, store, wcId) {
+  const token = ownLocalPdfTokenFor(entry, url);
+  if (!token || !store || !entry || !(entry.localPdfSeen instanceof Map)) return null;
+  const fileName = store.fileNameOf(token, wcId);
+  const displayPath = entry.localPdfSeen.get(token);
+  if (typeof fileName !== 'string' || typeof displayPath !== 'string') return null;
+  const address = `goldfinch-file://${token}/${encodeURIComponent(fileName)}`;
+  return isSameLocalPdfAddress(url, address) ? { token, address, fileName, displayPath } : null;
+}
+
 module.exports = {
+  ownLocalPdfTokenFor,
+  ownLocalPdfDocumentFor,
   effectiveUrl,
   restoreRecordedCredentials,
   chromeAddressFor,

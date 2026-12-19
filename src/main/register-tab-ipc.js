@@ -7,7 +7,13 @@ const { isBurnerPartition } = require('../shared/burner');
 // and refuses it focus.
 const { guestTakenOver } = require('../shared/load-failure');
 const { focusActiveGuest } = require('./focus-active-guest');
-const { effectiveUrl, restoreRecordedCredentials, failureForEntry, crashForEntry } = require('./tab-entry-url');
+const {
+  effectiveUrl,
+  restoreRecordedCredentials,
+  failureForEntry,
+  crashForEntry,
+  ownLocalPdfDocumentFor
+} = require('./tab-entry-url');
 const { validateTabCreate } = require('./tab-create-validate');
 
 /**
@@ -1318,6 +1324,47 @@ function registerTabIpc(deps) {
     }
   }
 
+  // Leg `local-pdf-history-rearm`: the ONE place a suspended local-PDF token is turned back on. Runs inside
+  // main's handling of the chrome's own Back / Forward / Reload, BEFORE the call. `direction` 0 (reload) reads
+  // the current entry only; -1 (Back) / +1 (Forward) scan EVERY entry below / above the active index, because
+  // Chromium's history-manipulation intervention can skip activation-less entries and land further than one
+  // step away (FD ruling after the live smoke's skipped-entry row). Re-arms only a token this tab itself once
+  // served, bound to this exact contents, whose rebuilt address equals that entry's. Each entry read is in its
+  // own `try` (a throwing entry is skipped and the scan and the verb continue). Re-arming a token the step then
+  // does not land on is safe: the sweep at `did-navigate` / `did-navigate-in-page` / `did-fail-load` /
+  // `did-stop-loading` (guest-wiring.js) suspends it again.
+  function rearmLocalPdfFor(wc, wcId, owner, direction) {
+    if (!localPdfStore) return;
+    let entry;
+    let history;
+    let active;
+    let length;
+    try {
+      entry = owner.tabViews.get(wcId);
+      if (!entry || !(entry.localPdfSeen instanceof Map) || entry.localPdfSeen.size === 0) return;
+      history = wc.navigationHistory;
+      active = history.getActiveIndex();
+      length = history.length();
+      if (!Number.isInteger(active) || !Number.isInteger(length)) return;
+    } catch {
+      return;
+    }
+    const indexes = [];
+    if (direction === 0) indexes.push(active);
+    else if (direction < 0) for (let i = active - 1; i >= 0; i--) indexes.push(i);
+    else for (let i = active + 1; i < length; i++) indexes.push(i);
+    for (const index of indexes) {
+      try {
+        if (index < 0 || index >= length) continue;
+        const target = history.getEntryAtIndex(index);
+        const doc = ownLocalPdfDocumentFor(entry, target && target.url, localPdfStore, wcId);
+        if (doc) localPdfStore.rearm(doc.token, wcId);
+      } catch {
+        // skip this entry
+      }
+    }
+  }
+
   gate.owningChrome.on('tab-navigate', wcIdOfPayload, (event, payload) => {
     const { wcId, verb, args } = /** @type {any} */ (payload || {});
     // Leg 2 (F3 DD2, AC1): owning-chrome check ahead of the existing contents lookup.
@@ -1367,12 +1414,14 @@ function registerTabIpc(deps) {
       });
     } else if (verb === 'reload') {
       downloadMarkers?.markOperatorNavigation(wcId);
+      rearmLocalPdfFor(wc, wcId, owner, 0);
       // Edge case (leg 2 Edge Cases): a guest that crashed before its first
       // commit has an empty history — `wc.reload()` is a no-op there, so fall
       // back to loading the entry's own effective URL (acceptable variation).
       reloadOrLoadEffective(wc, wcId, owner, 'reload', () => wc.reload());
     } else if (verb === 'reloadIgnoringCache') {
       downloadMarkers?.markOperatorNavigation(wcId);
+      rearmLocalPdfFor(wc, wcId, owner, 0);
       // Sortie 03 DD4: hard reload — mirrors `reload` (incl. the empty-history
       // loadURL fallback) but bypasses the HTTP cache. Reads no `args`.
       reloadOrLoadEffective(wc, wcId, owner, 'hard-reload', () => wc.reloadIgnoringCache());
@@ -1380,9 +1429,11 @@ function registerTabIpc(deps) {
       wc.stop();
     } else if (verb === 'goBack') {
       downloadMarkers?.markOperatorNavigation(wcId);
+      rearmLocalPdfFor(wc, wcId, owner, -1);
       wc.navigationHistory.goBack();
     } else if (verb === 'goForward') {
       downloadMarkers?.markOperatorNavigation(wcId);
+      rearmLocalPdfFor(wc, wcId, owner, 1);
       wc.navigationHistory.goForward();
     } else if (verb === 'kill-reload') {
       // Mission 20 Flight 3 Leg 2 (DD3): the hang bar's Kill-and-reload.

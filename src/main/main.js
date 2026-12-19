@@ -1375,7 +1375,7 @@ const { wireGuestContents, wireTabViewEvents } = createGuestWiring({
   revealWindowInput: (win) => revealGate.windowInput(win),
   // Mission 23 Flight 1 (leg `jar-isolation`): the media-proxy token store (commit + destroy hooks).
   mediaProxyTokens,
-  // Mission 26 Flight 2 (leg `local-pdf-open`): the local-PDF token store (navigate-away revoke + destroy hook).
+  // Mission 26 Flight 2 (leg `local-pdf-open`): the local-PDF token store (navigate-away suspend, re-arm on the chrome's history verb, destroy hook).
   localPdfStore,
   // Mission 23 Flight 2 (leg `admin-reach`): the reveal gate's per-document state (commit + destroy hooks).
   documentMarks,

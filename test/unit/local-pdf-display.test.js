@@ -9,7 +9,9 @@ const {
   failureForEntry,
   crashForEntry,
   titleForEntry,
-  isSameLocalPdfAddress
+  isSameLocalPdfAddress,
+  ownLocalPdfTokenFor,
+  ownLocalPdfDocumentFor
 } = require('../../src/main/tab-entry-url');
 const {
   addressForChrome,
@@ -103,4 +105,24 @@ test('titleForEntry: only a local entry, only a title with a seen host (case-ins
   assert.equal(titleForEntry({ ...e, localPdf: null }, token), token, 'not a local entry');
   assert.equal(titleForEntry(null, token), token);
   assert.equal(titleForEntry(e, 5), 5);
+});
+
+test('re-armed entry (carrying a token) still shows the path; ownLocalPdfDocumentFor accepts only the tab’s own exact address', () => {
+  const entry = { ...local('/docs/a.pdf'), localPdfSeen: new Map([[token, '/docs/a.pdf']]) };
+  assert.equal(chromeAddressFor(entry, address), '/docs/a.pdf');
+  const store = { fileNameOf: (t, id) => (t === token && id === 5 ? 'a.pdf' : null) };
+  assert.deepEqual(ownLocalPdfDocumentFor(entry, `${address}#page=2`, store, 5), {
+    token,
+    address,
+    fileName: 'a.pdf',
+    displayPath: '/docs/a.pdf'
+  });
+  assert.equal(ownLocalPdfDocumentFor(entry, address, store, 6), null, 'wrong contents');
+  assert.equal(ownLocalPdfDocumentFor(entry, `goldfinch-file://${token}/b.pdf`, store, 5), null, 'other path');
+  assert.equal(ownLocalPdfDocumentFor(entry, `goldfinch-file://${'2'.repeat(48)}/a.pdf`, store, 5), null);
+  assert.equal(ownLocalPdfDocumentFor(entry, 'https://a.test/', store, 5), null);
+  for (const bad of [null, [address], { href: address }, 7]) {
+    assert.equal(ownLocalPdfTokenFor(entry, bad), null);
+    assert.equal(ownLocalPdfDocumentFor(entry, bad, store, 5), null);
+  }
 });

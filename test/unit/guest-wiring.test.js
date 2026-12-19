@@ -3014,7 +3014,8 @@ test('local PDF: committing any other address revokes the token, clears the flag
   const t = localPdfTab(h, store, 303);
   t.wc.url = 'https://elsewhere.test/page';
   t.wc.emit('did-navigate');
-  assert.equal(store.resolve(t.token, t.partition), null, 'revoked');
+  assert.equal(store.resolve(t.token, t.partition), null, 'suspended');
+  assert.equal(store.stateOf(t.token, 303), 'suspended', 'the record still exists (the operator’s Back can re-arm it)');
   assert.equal(t.entry.localPdf, null, 'the flag is cleared');
   assert.deepEqual(h.sends[0], ['tab-did-navigate', { wcId: 303, url: 'https://elsewhere.test/page', localPdf: null }]);
   assert.equal(
@@ -3052,7 +3053,8 @@ test('local PDF: a load-failure (chrome-error) document revokes but keeps the fl
   const t = localPdfTab(h, store, 305);
   t.wc.url = 'chrome-error://chromewebdata/';
   t.wc.emit('did-navigate');
-  assert.equal(store.resolve(t.token, t.partition), null, 'revoked: Retry will 404');
+  assert.equal(store.resolve(t.token, t.partition), null, 'suspended: Retry will 404');
+  assert.equal(store.stateOf(t.token, 305), 'suspended');
   assert.notEqual(t.entry.localPdf, null);
   assert.equal(h.sends[0][1].url, '/docs/a b.pdf');
   assert.equal(JSON.stringify(h.sends).includes(t.token), false);
@@ -3079,6 +3081,7 @@ test('local PDF: the token dies with the contents (destroyed), and a tab that ne
   store.bind(other, 999, 'burner:77');
   t.wc.emit('destroyed');
   assert.equal(store.resolve(t.token, t.partition), null);
+  assert.equal(store.stateOf(t.token), null, 'destroy DELETES the record');
   assert.notEqual(store.resolve(other, 'burner:77'), null);
 });
 
@@ -3118,14 +3121,14 @@ test('local PDF (leg local-pdf-chrome): Back to the revoked address restores the
   assert.equal(h.sends.find((x) => x[0] === 'tab-did-navigate' && x[1].url.startsWith('https')).at(1).localPdf, null);
 });
 
-test('local PDF (leg local-pdf-chrome): the leave check revokes only a string token (a restored, token-less flag revokes nothing)', () => {
+test('local PDF (leg local-pdf-chrome): the leave check suspends only a string token (a restored, token-less flag revokes nothing)', () => {
   const store = createLocalPdfStore();
   let revoked = 0;
   const spy = {
     ...store,
-    revoke: (x) => {
+    suspend: (x) => {
       revoked += 1;
-      return store.revoke(x);
+      return store.suspend(x);
     },
     forgetWc: store.forgetWc
   };
@@ -3212,4 +3215,68 @@ test('AC 6: guardNav is unchanged - a page navigating to the scheme is refused a
   const sub = { ...inputEvent(address), isMainFrame: false };
   web.emit('will-frame-navigate', sub);
   assert.equal(sub.prevented, true, 'a subframe');
+});
+
+// Leg `local-pdf-history-rearm`: suspend on leave, re-arm only through the chrome's history verb, delete at destroy.
+test('local PDF (re-arm): leave -> operator Back -> leave -> Back repeats; the re-armed commit carries token and address again', () => {
+  const store = createLocalPdfStore();
+  const h = setup({ localPdfStore: store });
+  const t = localPdfTab(h, store, 330);
+  for (let round = 0; round < 2; round++) {
+    t.wc.url = 'https://elsewhere.test/page';
+    t.wc.emit('did-navigate');
+    assert.equal(store.stateOf(t.token, 330), 'suspended', `round ${round}: left`);
+    assert.equal(t.entry.localPdf, null);
+    // the operator's Back: tab-navigate re-arms (register-tab-ipc.test.js), then the address commits
+    assert.equal(store.rearm(t.token, 330), true);
+    t.wc.url = t.address;
+    t.wc.emit('did-navigate');
+    assert.notEqual(store.resolve(t.token, t.partition), null, `round ${round}: serves again`);
+    assert.deepEqual(t.entry.localPdf, {
+      displayPath: '/docs/a b.pdf',
+      fileName: 'a b.pdf',
+      token: t.token,
+      address: t.address
+    });
+  }
+  assert.equal(JSON.stringify(h.sends).includes(t.token), false, 'the token is in no push');
+  // without a re-arm (a page's own history.back()) the same commit restores a token-less flag and serves nothing
+  t.wc.url = 'https://elsewhere.test/page';
+  t.wc.emit('did-navigate');
+  t.wc.url = t.address;
+  t.wc.emit('did-navigate');
+  assert.equal(store.resolve(t.token, t.partition), null);
+  assert.deepEqual(t.entry.localPdf, { displayPath: '/docs/a b.pdf', fileName: 'a b.pdf' });
+  t.wc.emit('destroyed');
+  assert.equal(store.stateOf(t.token), null, 'forgetWc deletes a suspended token too');
+});
+
+test('local PDF (re-arm): a re-armed token whose step lands elsewhere is suspended by did-navigate-in-page, did-fail-load and did-stop-loading; the PDF’s own address keeps it', () => {
+  const web = 'https://elsewhere.test/hash#x';
+  const events = {
+    'did-navigate-in-page': (wc) => wc.emit('did-navigate-in-page', {}, web, true),
+    'did-fail-load': (wc) => wc.emit('did-fail-load', {}, -3, 'ERR_ABORTED', web, true),
+    'did-stop-loading': (wc) => wc.emit('did-stop-loading')
+  };
+  let n = 340;
+  for (const [name, fire] of Object.entries(events)) {
+    const store = createLocalPdfStore();
+    const h = setup({ localPdfStore: store });
+    const t = localPdfTab(h, store, n++);
+    // own address (a reload of the live PDF): not suspended
+    fire(t.wc);
+    t.wc.url = t.address;
+    fire(t.wc);
+    assert.equal(store.stateOf(t.token, t.wc.id), 'live', `${name}: the PDF's own document keeps its token`);
+    t.wc.url = web;
+    fire(t.wc);
+    assert.equal(store.stateOf(t.token, t.wc.id), 'suspended', name);
+  }
+  // a subframe in-page navigation does not count
+  const store = createLocalPdfStore();
+  const h = setup({ localPdfStore: store });
+  const t = localPdfTab(h, store, n);
+  t.wc.url = web;
+  t.wc.emit('did-navigate-in-page', {}, web, false);
+  assert.equal(store.stateOf(t.token, n), 'live');
 });

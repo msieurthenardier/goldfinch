@@ -178,10 +178,16 @@ test('404 with no body: wrong-case token, unknown token, wrong name, wrong schem
   assert.equal(h.open.size, 0);
 });
 
-test('404: a revoked token, and another partition’s handler', async () => {
+test('404: a revoked token, a suspended one (until re-armed), and another partition’s handler', async () => {
   const h = setup(real, 'real.pdf');
   h.store.revoke(h.token);
   await assert404(await h.get(h.url()), 'revoked');
+
+  const s = setup(real, 'real.pdf');
+  s.store.suspend(s.token);
+  await assert404(await s.get(s.url()), 'suspended');
+  assert.equal(s.store.rearm(s.token, 1), true);
+  assert.equal((await s.get(s.url())).status, 200, 're-armed serves again');
 
   const h2 = setup(real, 'real.pdf');
   const other = createLocalPdfHandler({ fs, store: h2.store, partition: 'burner:2' });

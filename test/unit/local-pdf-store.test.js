@@ -121,3 +121,60 @@ test('every method rejects a non-string (array, object, number) BEFORE comparing
   assert.equal(store.peekHandle(h, [1]), false);
   assert.equal(store.peekHandle(h, '1'), false);
 });
+
+test('suspend keeps the record but resolve answers null; rearm un-suspends only for the exact wcId; forgetWc deletes a suspended token', () => {
+  const store = createLocalPdfStore();
+  const t = store.mintToken('/a.pdf', 'a.pdf');
+  const other = store.mintToken('/b.pdf', 'b.pdf');
+  store.bind(t, 7, 'burner:1');
+  store.bind(other, 8, 'burner:2');
+  assert.equal(store.isLive(t, 7), true);
+  store.suspend(t);
+  assert.equal(store.resolve(t, 'burner:1'), null);
+  assert.equal(store.stateOf(t), 'suspended');
+  assert.equal(store.isLive(t, 7), false);
+  assert.equal(store.rearm(t, 8), false, 'another contents cannot re-arm it');
+  assert.equal(store.rearm('e'.repeat(48), 7), false, 'an unknown token');
+  assert.equal(store.stateOf(t), 'suspended');
+  assert.equal(store.rearm(t, 7), true);
+  assert.deepEqual(store.resolve(t, 'burner:1'), { path: '/a.pdf', fileName: 'a.pdf' });
+  assert.equal(store.isLive(t, 8), false, 'live only for the bound contents');
+  // suspendAllForWc: this contents only, minus the named token
+  const second = store.mintToken('/c.pdf', 'c.pdf');
+  store.bind(second, 7, 'burner:1');
+  store.suspendAllForWc(7, t);
+  assert.equal(store.stateOf(t), 'live');
+  assert.equal(store.stateOf(second), 'suspended');
+  assert.equal(store.stateOf(other), 'live', 'another contents is untouched');
+  store.suspendAllForWc(7);
+  assert.equal(store.stateOf(t), 'suspended');
+  store.forgetWc(7);
+  assert.equal(store.stateOf(t), null);
+  assert.equal(store.stateOf(second), null);
+  assert.equal(store.stateOf(other), 'live');
+});
+
+test('suspend / rearm / isLive / suspendAllForWc / fileNameOf reject an array or object BEFORE comparing', () => {
+  const store = createLocalPdfStore();
+  const t = store.mintToken('/a.pdf', 'a.pdf');
+  store.bind(t, 7, 'burner:1');
+  store.suspend(t);
+  for (const bad of [[t], { toString: () => t }, 5, null, undefined]) {
+    store.suspend(bad);
+    assert.equal(store.rearm(bad, 7), false);
+    assert.equal(store.isLive(bad, 7), false);
+    assert.equal(store.stateOf(bad), null);
+    assert.equal(store.fileNameOf(bad, 7), null);
+  }
+  for (const bad of [[7], { valueOf: () => 7 }, '7', 7.5, null, undefined]) {
+    assert.equal(store.rearm(t, bad), false);
+    assert.equal(store.isLive(t, bad), false);
+    assert.equal(store.fileNameOf(t, bad), null);
+    store.suspendAllForWc(bad);
+  }
+  store.rearm(t, 7);
+  store.suspendAllForWc([7]);
+  store.suspendAllForWc({ valueOf: () => 7 });
+  assert.equal(store.stateOf(t), 'live', 'no refused call changed anything');
+  assert.equal(store.fileNameOf(t, 7), 'a.pdf');
+});

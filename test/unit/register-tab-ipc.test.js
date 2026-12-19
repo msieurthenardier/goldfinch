@@ -3501,3 +3501,171 @@ test('AC 9: tab-navigate refuses a raw path for a web tab (isSafeTabUrl), so the
   assert.equal(h.log.filter((e) => e[0] === 'load').length, before, 'nothing else was loaded');
   void view;
 });
+
+// ---------------------------------------------------------------------------
+// Leg `local-pdf-history-rearm`: the chrome's own Back / Forward / Reload turns a suspended token back on,
+// THROUGH the real registered `tab-navigate` handler and a real gate; nothing else does.
+// ---------------------------------------------------------------------------
+
+async function rearmTab() {
+  const t = setupLocalPdf();
+  const wcId = await t.create(lpPayload(t.handle));
+  const entry = t.rec.tabViews.get(wcId);
+  const { token, address } = entry.localPdf;
+  const wc = t.h.views[0].webContents;
+  const order = [];
+  const realRearm = t.store.rearm;
+  t.store.rearm = (...args) => {
+    order.push('rearm');
+    t.h.log.push(['rearm', ...args]);
+    return realRearm(...args);
+  };
+  const history = (urls, active, extra = {}) => {
+    Object.assign(wc.navigationHistory, {
+      getActiveIndex: () => active,
+      getEntryAtIndex: (i) => (urls[i] === undefined ? undefined : { url: urls[i] }),
+      length: () => urls.length,
+      goBack: () => order.push('goBack'),
+      goForward: () => order.push('goForward'),
+      ...extra
+    });
+    wc.reload = () => order.push('reload');
+    wc.reloadIgnoringCache = () => order.push('reloadIgnoringCache');
+  };
+  const verb = (v, sender = t.rec.chromeView.webContents) =>
+    t.h.ipcMain.send('tab-navigate', sender, { wcId, verb: v });
+  return { ...t, wcId, entry, token, address, wc, order, history, verb };
+}
+
+test('local-PDF re-arm: the chrome’s Back, Forward and Reload re-arm the tab’s own suspended token BEFORE the call', async () => {
+  const web = 'https://web.test/page';
+  const cases = [
+    ['goBack', (a) => [[a, web], 1]],
+    ['goForward', (a) => [[web, a], 0]],
+    ['reload', (a) => [[a], 0]],
+    ['reloadIgnoringCache', (a) => [[a], 0]]
+  ];
+  for (const [verbName, shape] of cases) {
+    const t = await rearmTab();
+    const [urls, active] = shape(t.address);
+    t.history(urls, active);
+    t.store.suspend(t.token);
+    assert.equal(t.store.stateOf(t.token, t.wcId), 'suspended', verbName);
+    assert.equal(t.store.resolve(t.token, 'burner:900'), null, `${verbName}: suspended serves nothing`);
+    t.verb(verbName);
+    assert.deepEqual(t.order, ['rearm', verbName], `${verbName}: re-armed first, then the call`);
+    assert.equal(t.store.stateOf(t.token, t.wcId), 'live', verbName);
+    assert.notEqual(t.store.resolve(t.token, 'burner:900'), null, verbName);
+  }
+});
+
+test('local-PDF re-arm: only the operator’s own history step to the tab’s own address re-arms', async () => {
+  const web = 'https://web.test/page';
+  const stranger = 'f'.repeat(48);
+  const expectSuspended = (t, why) => assert.equal(t.store.stateOf(t.token, t.wcId), 'suspended', why);
+
+  // a verb from a non-owning chrome re-arms nothing (and the gate refuses the call itself)
+  let t = await rearmTab();
+  t.history([t.address, web], 1);
+  t.store.suspend(t.token);
+  t.verb('goBack', t.h.makeRecord(2).chromeView.webContents);
+  assert.deepEqual(t.order, [], 'a non-owning chrome: neither re-armed nor navigated');
+  expectSuspended(t, 'non-owning chrome');
+
+  // loadURL of the token address (even from the owning chrome) re-arms nothing
+  t = await rearmTab();
+  t.history([t.address, web], 1);
+  t.store.suspend(t.token);
+  t.h.ipcMain.send('tab-navigate', t.rec.chromeView.webContents, { wcId: t.wcId, verb: 'loadURL', args: [t.address] });
+  assert.deepEqual(t.order, []);
+  expectSuspended(t, 'loadURL');
+
+  // Back at index 0 / Forward at the last index: no target entry
+  t = await rearmTab();
+  t.history([t.address], 0);
+  t.store.suspend(t.token);
+  t.verb('goBack');
+  t.verb('goForward');
+  assert.deepEqual(t.order, ['goBack', 'goForward'], 'the verbs still run, nothing re-armed');
+  expectSuspended(t, 'edge indexes');
+
+  // a throwing getEntryAtIndex re-arms nothing and goBack() still runs
+  t = await rearmTab();
+  t.history([t.address, web], 1, {
+    getEntryAtIndex: () => {
+      throw new Error('boom');
+    }
+  });
+  t.store.suspend(t.token);
+  t.verb('goBack');
+  assert.deepEqual(t.order, ['goBack']);
+  expectSuspended(t, 'throwing history');
+
+  // targets that are not this tab's own address
+  const targets = {
+    'a web address': web,
+    'another tab’s token': `goldfinch-file://${stranger}/real.pdf`,
+    'a different path under the same token': `goldfinch-file://${t.token}/other.pdf`
+  };
+  for (const [why, target] of Object.entries(targets)) {
+    t = await rearmTab();
+    t.history([target, web], 1);
+    t.store.suspend(t.token);
+    t.verb('goBack');
+    assert.deepEqual(t.order, ['goBack'], why);
+    expectSuspended(t, why);
+  }
+  // a token bound to this contents but never served by THIS tab (not in localPdfSeen)
+  t = await rearmTab();
+  const unseen = t.store.mintToken('/docs/u.pdf', 'u.pdf');
+  t.store.bind(unseen, t.wcId, 'burner:900');
+  t.store.suspend(unseen);
+  t.history([`goldfinch-file://${unseen}/u.pdf`, web], 1);
+  t.verb('goBack');
+  assert.deepEqual(t.order, ['goBack']);
+  assert.equal(t.store.stateOf(unseen, t.wcId), 'suspended', 'not in localPdfSeen');
+});
+
+test('local-PDF re-arm: Back and Forward scan every earlier / later entry (skipped-entry landing); a throwing entry is skipped', async () => {
+  const web = 'https://web.test/page';
+  // Back: the PDF at active - 2 with a web entry between
+  let t = await rearmTab();
+  t.history([t.address, web, `${web}#a`], 2);
+  t.store.suspend(t.token);
+  t.verb('goBack');
+  assert.deepEqual(t.order, ['rearm', 'goBack']);
+  assert.equal(t.store.stateOf(t.token, t.wcId), 'live');
+  // Back: no earlier entry is the tab's own token (the PDF is only AHEAD) re-arms nothing
+  t = await rearmTab();
+  t.history([web, `${web}#a`, t.address], 1);
+  t.store.suspend(t.token);
+  t.verb('goBack');
+  assert.deepEqual(t.order, ['goBack']);
+  assert.equal(t.store.stateOf(t.token, t.wcId), 'suspended');
+  // Forward: symmetric (PDF at active + 2), and nothing when it is only behind
+  t = await rearmTab();
+  t.history([`${web}#a`, web, t.address], 0);
+  t.store.suspend(t.token);
+  t.verb('goForward');
+  assert.deepEqual(t.order, ['rearm', 'goForward']);
+  assert.equal(t.store.stateOf(t.token, t.wcId), 'live');
+  t = await rearmTab();
+  t.history([t.address, web, `${web}#a`], 2);
+  t.store.suspend(t.token);
+  t.verb('goForward');
+  assert.deepEqual(t.order, ['goForward']);
+  assert.equal(t.store.stateOf(t.token, t.wcId), 'suspended');
+  // a throwing entry in the middle of the scan is skipped and the scan continues
+  t = await rearmTab();
+  const urls = [t.address, web, web, `${web}#a`];
+  t.history(urls, 3, {
+    getEntryAtIndex: (i) => {
+      if (i === 2) throw new Error('boom');
+      return { url: urls[i] };
+    }
+  });
+  t.store.suspend(t.token);
+  t.verb('goBack');
+  assert.deepEqual(t.order, ['rearm', 'goBack']);
+  assert.equal(t.store.stateOf(t.token, t.wcId), 'live');
+});

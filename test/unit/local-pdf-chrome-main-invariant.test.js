@@ -24,10 +24,10 @@ function failingPins({ guest, entryUrl, create, move, recovery }) {
   };
   // (1) the tab-title push goes through titleForEntry
   pin('tab-title helper', /sendToChrome\(\s*'tab-title'\s*,\s*\{[^}]*titleForEntry\(/.test(guest));
-  // (2) the leave check revokes only a string token
+  // (2) the leave check suspends only a string token
   pin(
-    'revoke string guard',
-    /typeof\s+entry\.localPdf\.token\s*===\s*'string'\s*\)\s*localPdfStore\?\.revoke\(\s*entry\.localPdf\.token\s*\)/.test(
+    'suspend string guard',
+    /typeof\s+entry\.localPdf\.token\s*===\s*'string'\s*\)\s*localPdfStore\?\.suspend\(\s*entry\.localPdf\.token\s*\)/.test(
       guest
     )
   );
@@ -35,6 +35,12 @@ function failingPins({ guest, entryUrl, create, move, recovery }) {
   const leave = guest.search(/isSameLocalPdfAddress\(\s*committed/);
   const restore = guest.search(/entry\.localPdf\s*=\s*\{\s*displayPath:\s*seenPath/);
   pin('restore after leave', leave !== -1 && restore !== -1 && leave < restore);
+  // leg `local-pdf-history-rearm`: leave check -> suspendLocalPdfsExceptCurrent -> restore, in that order
+  const sweep = guest.search(/suspendLocalPdfsExceptCurrent\(\s*entry\s*\);\s*\n\s*\/\/ Leg `local-pdf-chrome`/);
+  pin(
+    'suspend sweep between leave and restore',
+    leave !== -1 && sweep !== -1 && restore !== -1 && leave < sweep && sweep < restore
+  );
   // (4) tab-security none for ANY goldfinch-file commit
   pin(
     'security none for the scheme',
@@ -76,7 +82,13 @@ test('the real sources satisfy every no-token-displayed pin', () => {
 
 const mutations = [
   ['tab-title helper', 'guest', /titleForEntry\(\s*resolveEntry\(\)\s*,\s*title\s*\)/, 'title'],
-  ['revoke string guard', 'guest', /typeof\s+entry\.localPdf\.token\s*===\s*'string'/, 'true'],
+  ['suspend string guard', 'guest', /typeof\s+entry\.localPdf\.token\s*===\s*'string'/, 'true'],
+  [
+    'suspend sweep between leave and restore',
+    'guest',
+    /suspendLocalPdfsExceptCurrent\(\s*entry\s*\);(\s*\n\s*\/\/ Leg `local-pdf-chrome`)/,
+    '$1'
+  ],
   ['security none for the scheme', 'guest', /\|\|\s*\/\^goldfinch-file:\/i\.test\(\s*rawUrl\s*\)/, ''],
   ['failure scheme guard', 'entryUrl', /\|\|\s*isLocalPdfScheme\(\s*failure\.url\s*\)/, ''],
   ['crash scheme guard', 'entryUrl', /\|\|\s*isLocalPdfScheme\(\s*crash\.url\s*\)/, ''],

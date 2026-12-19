@@ -33,7 +33,7 @@ const isNonEmptyString = (v) => typeof v === 'string' && v !== '';
 function createLocalPdfStore({ randomBytes = crypto.randomBytes } = {}) {
   /** @type {Map<number, Map<string, { path: string, displayPath: string, fileName: string }>>} */
   const handlesByWindow = new Map();
-  /** @type {Map<string, { path: string, fileName: string, wcId: number | null, partition: string | null }>} */
+  /** @type {Map<string, { path: string, fileName: string, wcId: number | null, partition: string | null, suspended: boolean }>} */
   const tokens = new Map();
 
   /**
@@ -109,7 +109,8 @@ function createLocalPdfStore({ randomBytes = crypto.randomBytes } = {}) {
       path: /** @type {string} */ (path),
       fileName: /** @type {string} */ (fileName),
       wcId: null,
-      partition: null
+      partition: null,
+      suspended: false
     });
     return token;
   }
@@ -132,7 +133,8 @@ function createLocalPdfStore({ randomBytes = crypto.randomBytes } = {}) {
 
   /**
    * The handler's one question: what does this token name, asked from THIS partition? Answers nothing for an
-   * unknown or revoked token, an unbound one, or another partition's.
+   * unknown or revoked token, a SUSPENDED one (the tab is not showing its address), an unbound one, or another
+   * partition's.
    * @param {unknown} token
    * @param {unknown} partition
    * @returns {{ path: string, fileName: string } | null}
@@ -140,8 +142,81 @@ function createLocalPdfStore({ randomBytes = crypto.randomBytes } = {}) {
   function resolve(token, partition) {
     if (!isNonEmptyString(token) || !isNonEmptyString(partition)) return null;
     const rec = tokens.get(/** @type {string} */ (token));
-    if (!rec || rec.partition === null || rec.partition !== partition) return null;
+    if (!rec || rec.suspended || rec.partition === null || rec.partition !== partition) return null;
     return { path: rec.path, fileName: rec.fileName };
+  }
+
+  /**
+   * Leg `local-pdf-history-rearm`: the tab left the token's address. The record stays (the operator's own
+   * Back can bring the PDF back) but `resolve` answers nothing until `rearm`.
+   * @param {unknown} token
+   */
+  function suspend(token) {
+    if (!isNonEmptyString(token)) return;
+    const rec = tokens.get(/** @type {string} */ (token));
+    if (rec) rec.suspended = true;
+  }
+
+  /**
+   * Un-suspend a token bound to exactly this contents. Called only from main's handling of the chrome's own
+   * history verb.
+   * @param {unknown} token
+   * @param {unknown} wcId
+   * @returns {boolean}
+   */
+  function rearm(token, wcId) {
+    if (!isNonEmptyString(token) || typeof wcId !== 'number' || !Number.isInteger(wcId)) return false;
+    const rec = tokens.get(/** @type {string} */ (token));
+    if (!rec || rec.wcId !== wcId) return false;
+    rec.suspended = false;
+    return true;
+  }
+
+  /**
+   * Exists, bound to exactly this contents, and not suspended. Never resolves a path.
+   * @param {unknown} token
+   * @param {unknown} wcId
+   * @returns {boolean}
+   */
+  function isLive(token, wcId) {
+    return stateOf(token, wcId) === 'live';
+  }
+
+  /**
+   * @param {unknown} token
+   * @param {unknown} [wcId] when given, the record must be bound to exactly it
+   * @returns {'live' | 'suspended' | null}
+   */
+  function stateOf(token, wcId) {
+    if (!isNonEmptyString(token)) return null;
+    if (wcId !== undefined && (typeof wcId !== 'number' || !Number.isInteger(wcId))) return null;
+    const rec = tokens.get(/** @type {string} */ (token));
+    if (!rec || (wcId !== undefined && rec.wcId !== wcId)) return null;
+    return rec.suspended ? 'suspended' : 'live';
+  }
+
+  /**
+   * The file name a token's address carries (not a secret: it is what the tab shows). Needs the exact binding.
+   * @param {unknown} token
+   * @param {unknown} wcId
+   * @returns {string | null}
+   */
+  function fileNameOf(token, wcId) {
+    if (!isNonEmptyString(token) || typeof wcId !== 'number' || !Number.isInteger(wcId)) return null;
+    const rec = tokens.get(/** @type {string} */ (token));
+    return rec && rec.wcId === wcId ? rec.fileName : null;
+  }
+
+  /**
+   * Suspend every token bound to this contents except the one named (the document the tab is showing).
+   * @param {unknown} wcId
+   * @param {unknown} [exceptToken]
+   */
+  function suspendAllForWc(wcId, exceptToken) {
+    if (typeof wcId !== 'number' || !Number.isInteger(wcId)) return;
+    for (const [token, rec] of tokens) {
+      if (rec.wcId === wcId && token !== exceptToken) rec.suspended = true;
+    }
   }
 
   /** @param {unknown} token */
@@ -161,7 +236,23 @@ function createLocalPdfStore({ randomBytes = crypto.randomBytes } = {}) {
     }
   }
 
-  return { addHandle, peekHandle, takeHandle, dropWindow, mintToken, bind, resolve, revoke, forgetWc };
+  return {
+    addHandle,
+    peekHandle,
+    takeHandle,
+    dropWindow,
+    mintToken,
+    bind,
+    resolve,
+    suspend,
+    rearm,
+    isLive,
+    stateOf,
+    fileNameOf,
+    suspendAllForWc,
+    revoke,
+    forgetWc
+  };
 }
 
 module.exports = { createLocalPdfStore, MAX_HANDLES_PER_WINDOW, TOKEN_BYTES, HANDLE_BYTES };

@@ -212,6 +212,7 @@ A `.pdf` file on the operator's machine opens in a Goldfinch tab — from the op
 - [x] `local-pdf-chrome` — the chrome half: preload, external-urls controller, `createTab` `localPdf` branch, adopt flag, Enter guard, duplicate hidden, the chrome consumers of `tab.url` (bookmark star, suggestions, site-info, privacy-panel rows — "Local file"), the `local-pdf` behavior spec, README, `docs/dev-testing.md`, the full live smoke.
 - [x] `local-pdf-drop` — DD5 (Leg 1: no main-side witness, so toolbar / tab strip only): `Files` drop handled in the chrome preload's isolated world via `webUtils.getPathForFile`, one `gate.chrome` channel, main re-validation; a drop over a page stays the page's.
 - [x] `pdf-default-viewer` — DD6 module + Settings row + DD7 packaging (Windows offer-only via `installer.nsh`) + generated-file checks + drift guards + docs.
+- [x] `local-pdf-history-rearm` — *(added mid-HAT, 2026-12-18, operator option 2 after HAT step 8)*: the chrome's Back/Forward/Reload returns to a local PDF; the token is suspended (not deleted) on leave and re-armed only by the chrome's own history verb; deleted at destroy.
 - [ ] `hat-local-pdf` — packaged Linux (deb; AppImage once integrated) and Windows: open from the OS (cold and running), "Open with", the default-viewer control, drag-and-drop on the toolbar / tab strip, and over a page (incl. an upload zone) confirming the page keeps it, non-PDF refused, the Windows `.pdf` default untouched by install and uninstall; Flight 1's three `[by-eye]` carry-overs.
 
 ---

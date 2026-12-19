@@ -66,6 +66,7 @@ function harness() {
     'address',
     'addressChip',
     'star',
+    'fileGlyph',
     'back',
     'forward',
     'reload',
@@ -137,7 +138,10 @@ function harness() {
       focusActiveGuest: () => state.calls.push(['focusActiveGuest'])
     }
   };
-  const document = { activeElement: els.address };
+  const document = {
+    activeElement: els.address,
+    getElementById: (id) => (id === 'address-file-glyph' ? els.fileGlyph : null)
+  };
   const ctx = { activeTabId: null };
   const bookmarks = new Set();
   // M17 F1 L2 (DD7): wcId -> tab record, for the findTabByWcId dep. Tests
@@ -861,6 +865,37 @@ test('refreshStar: hidden on internal tabs / burner tabs / no live wcId; synchro
   assert.equal(h.els.star.classList.contains('hidden'), false);
   assert.equal(h.els.star.attributes.get('aria-pressed'), 'true');
   assert.equal(h.els.star.classList.contains('starred'), true);
+});
+
+test('refreshStar: the file glyph shows only for a local-PDF tab (tab.localPdf), which also hides the star; every other tab hides it', async () => {
+  const h = harness();
+  const controller = await create(h);
+  const glyphHidden = () => h.els.fileGlyph.classList.contains('hidden');
+  const burner = { id: 'b', internal: false, wcId: 2, url: 'x', container: { id: 'burner-1', burner: true } };
+
+  controller.refreshStar({ ...burner, localPdf: { displayPath: '/tmp/a.pdf' } });
+  assert.equal(glyphHidden(), false);
+  assert.equal(h.els.star.classList.contains('hidden'), true);
+
+  // A local-PDF tab that navigated to a web page (flag deleted) hides it; Back to the PDF restores the flag.
+  controller.refreshStar(burner);
+  assert.equal(glyphHidden(), true);
+  controller.refreshStar({ ...burner, localPdf: { displayPath: '/tmp/a.pdf' } });
+  assert.equal(glyphHidden(), false);
+
+  controller.refreshStar({ id: 'w', internal: false, wcId: 5, url: 'https://x/', container: { id: 'jar-a' } });
+  assert.equal(glyphHidden(), true);
+  controller.refreshStar({
+    id: 'i',
+    internal: true,
+    wcId: 1,
+    url: 'goldfinch://settings',
+    container: { id: 'internal' }
+  });
+  assert.equal(glyphHidden(), true);
+  controller.refreshStar({ ...burner, localPdf: { displayPath: '/tmp/a.pdf' } });
+  controller.refreshStar(null);
+  assert.equal(glyphHidden(), true);
 });
 
 // ---------------------------------------------------------------------------

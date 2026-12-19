@@ -546,6 +546,10 @@ export function createNavigationController(deps) {
    * @param {Tab|null} tab
    */
   function refreshStar(tab) {
+    // A local-PDF tab (`tab.localPdf`, the flag the privacy panel and navigate() read) shows a static file
+    // glyph in the star's slot instead of leaving it blank (every local PDF is a burner, which hides the star).
+    const fileGlyph = document.getElementById('address-file-glyph');
+    if (fileGlyph) fileGlyph.classList.toggle('hidden', !(tab && tab.localPdf));
     if (!tab || isInternalTab(tab) || tab.wcId == null || (tab.container && tab.container.burner)) {
       els.star.classList.add('hidden');
       return;

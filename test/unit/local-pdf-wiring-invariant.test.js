@@ -170,7 +170,19 @@ function failingPins({ mainSrc, files }) {
     fails.push('the window factory drops a closed window’s handles');
   }
   if (!/localPdfStore\.forgetWc\(wcId\)/.test(gw)) fails.push('a destroyed contents forgets its tokens');
-  if (!/localPdfStore\?\.revoke\(entry\.localPdf\.token\)/.test(gw)) fails.push('did-navigate revokes the token');
+  if (!/localPdfStore\?\.suspend\(entry\.localPdf\.token\)/.test(gw)) fails.push('did-navigate suspends the token');
+  // leg `local-pdf-history-rearm`: the sweep runs at all four main-frame sites; rearm( lives in the store and
+  // the tab-navigate path only; automation never re-arms
+  const sweeps = (gw.match(/suspendLocalPdfsExceptCurrent\(/g) || []).length;
+  if (sweeps < 4) fails.push('the suspend sweep is called at did-navigate, in-page, fail-load and stop-loading');
+  const rearmFiles = files
+    .filter((f) => /\.rearm\(/.test(maskComments(f.src)))
+    .map((f) => f.rel)
+    .sort();
+  if (JSON.stringify(rearmFiles) !== JSON.stringify(['register-tab-ipc.js']))
+    fails.push('rearm( is called only from tab-navigate');
+  if (files.some((f) => /automation[\\/]/.test(f.rel) && /rearm/.test(maskComments(f.src))))
+    fails.push('automation never re-arms');
 
   return fails;
 }
@@ -265,9 +277,22 @@ test('neuter: the install and revoke sites', () => {
   assertMutated(JSON.stringify(r.files), JSON.stringify(b.files), 'take-window');
   assert.ok(failingPins(b).includes('the handle is taken with the sender window id'));
 
-  const c = withFile(r, 'guest-wiring.js', (s) => s.replace(/localPdfStore\?\.revoke\(entry\.localPdf\.token\);/, ''));
-  assertMutated(JSON.stringify(r.files), JSON.stringify(c.files), 'no-revoke');
-  assert.ok(failingPins(c).includes('did-navigate revokes the token'));
+  const c = withFile(r, 'guest-wiring.js', (s) => s.replace(/localPdfStore\?\.suspend\(entry\.localPdf\.token\);/, ''));
+  assertMutated(JSON.stringify(r.files), JSON.stringify(c.files), 'no-suspend');
+  assert.ok(failingPins(c).includes('did-navigate suspends the token'));
+
+  const c2 = withFile(r, 'guest-wiring.js', (s) => s.replace(/suspendLocalPdfsExceptCurrent\(/g, 'noopSweep('));
+  assertMutated(JSON.stringify(r.files), JSON.stringify(c2.files), 'no-sweep');
+  assert.ok(
+    failingPins(c2).includes('the suspend sweep is called at did-navigate, in-page, fail-load and stop-loading')
+  );
+
+  const c3 = withFile(r, 'register-tab-ipc.js', (s) => s.replace(/localPdfStore\.rearm\(/g, 'localPdfStore.noop('));
+  assertMutated(JSON.stringify(r.files), JSON.stringify(c3.files), 'no-rearm');
+  assert.ok(failingPins(c3).includes('rearm( is called only from tab-navigate'));
+  const c4 = { ...r, files: [...r.files, { rel: 'automation/nav.js', src: 'store.rearm(token, 1);' }] };
+  assert.ok(failingPins(c4).includes('rearm( is called only from tab-navigate'));
+  assert.ok(failingPins(c4).includes('automation never re-arms'));
 
   const d = { ...r, files: [...r.files, { rel: 'rogue.js', src: "s.protocol.handle('goldfinch-file', h);" }] };
   assert.ok(failingPins(d).includes("protocol.handle('goldfinch-file' appears only in register-tab-ipc.js"));
