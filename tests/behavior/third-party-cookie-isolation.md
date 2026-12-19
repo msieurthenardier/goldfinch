@@ -3,7 +3,7 @@
 **Slug**: `third-party-cookie-isolation`
 **Status**: active
 **Created**: 2026-10-05
-**Last Run**: 2026-12-06: pass on **Electron 45.6.0** / Chrome 156.0.8078.114 (14/14 judged, step 9 struck; two restarts attested; teardown ran in full). This is the gate run for the 45.4.1 → 45.6.0 bump (Dependabot #316). [run log](third-party-cookie-isolation/runs/2026-12-06-03-28-19.md). Previous: 2026-11-19 on 45.4.1.
+**Last Run**: 2026-12-19: pass on **Electron 45.8.2** / Chrome 156.0.8078.159 (14/14 judged, step 9 struck; two restarts attested; teardown ran in full). This is the gate run for the 45.6.0 → 45.8.2 bump (squawk 0252). [run log](third-party-cookie-isolation/runs/2026-12-19-17-15-13.md). Previous: 2026-12-06 on 45.6.0.
 
 ## Intent
 

@@ -3,7 +3,7 @@
 **Slug**: `tls-pq-posture`
 **Status**: active
 **Created**: 2026-12-05
-**Last Run**: 2026-12-06-03-28-05 — pass (8 pass, step 7 skipped) on Electron 45.6.0 / Chromium 156.0.8078.114, the 45.4.1 → 45.6.0 bump's re-measure; run log `tls-pq-posture/runs/2026-12-06-03-28-05.md`. Previous: 2026-12-06-00-13-49 on 45.4.1.
+**Last Run**: 2026-12-19-17-27-57 — partial (6 pass, steps 6 and 8 inconclusive as **stale**: www.google.com no longer serves a P-256 CA; step 7 skipped) on Electron 45.8.2 / Chromium 156.0.8078.159, the 45.6.0 → 45.8.2 bump's re-measure (squawk 0252). All key-exchange rows and step 9 passed. Run log `tls-pq-posture/runs/2026-12-19-17-27-57.md`. Previous: 2026-12-06-03-28-05 on 45.6.0 (pass).
 
 ## Intent
 
