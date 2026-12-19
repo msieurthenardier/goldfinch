@@ -3,7 +3,7 @@
 **Slug**: `local-pdf`
 **Status**: active
 **Created**: 2026-12-18
-**Last Run**: 2026-12-18-17-00-44 — partial: 10/12 pass, 0 fail, 2 deferred to the HAT (steps 7 and 12, `[by-eye]`) ([run log](local-pdf/runs/2026-12-18-17-00-44.md)). Amended 2026-12-18 after the HAT: the Validator's 10 recommendations and the file glyph (step 1).
+**Last Run**: 2026-12-19-17-34-55 — partial: 11/13 pass, 0 fail, 2 deferred to the HAT (steps 7 and 12, `[by-eye]`) on Electron 45.8.2 / Chrome 156.0.8078.159, the 45.6.0 → 45.8.2 bump's re-run (squawk 0252) ([run log](local-pdf/runs/2026-12-19-17-34-55.md)). Previous: 2026-12-18-17-00-44 — partial, 10/12 pass, 2 deferred ([run log](local-pdf/runs/2026-12-18-17-00-44.md)); amended 2026-12-18 after the HAT: the Validator's 10 recommendations and the file glyph (step 1).
 
 ## Intent
 
