@@ -1,6 +1,6 @@
 # Flight: Goldfinch as the System PDF Viewer
 
-**Status**: in-flight
+**Status**: landed
 **Mission**: [PDFs Open in Goldfinch](../../mission.md)
 
 ## Contributing to Criteria
@@ -155,10 +155,10 @@ A `.pdf` file on the operator's machine opens in a Goldfinch tab — from the op
 
 - [x] Flight 1 merged (#333, `03fd150`): the download policy this flight's Save must pass (DD9).
 - [x] Existing intake buffer, filters, default-browser module and NSIS include read and cited (Context above; `app-lifecycle.js:217-280`, `launch-urls.js`, `default-browser.js`, `build/installer.nsh`).
-- [ ] Windows machine available for the HAT, with a manual-dispatch build's installer (one-day artifact).
+- [x] Windows machine available for the HAT, with a manual-dispatch build's installer (one-day artifact).
 - [ ] Linux packaged build on this host with `HOME` and `XDG_CONFIG_HOME` redirected (CLAUDE.md, *Packaged build on a dev host*). `xdg-mime` present in WSLg: confirmed in Leg 1.
-- [ ] Downloads-dir isolation recipe for every live run (as Flight 1).
-- [ ] Behavior-run apparatus probed before the flight lands (dev launch, second-instance intake).
+- [x] Downloads-dir isolation recipe for every live run (as Flight 1).
+- [x] Behavior-run apparatus probed before the flight lands (dev launch, second-instance intake).
 
 ### Pre-Flight Checklist
 
@@ -185,10 +185,10 @@ A `.pdf` file on the operator's machine opens in a Goldfinch tab — from the op
 
 ### Checkpoints
 
-- [ ] Leg 1 decision table + security assessment in the flight log; DD1/DD5/DD9 rulings applied
-- [ ] Local PDFs open from second-instance intake in a fresh burner, DD12 probes green
-- [ ] Packaging generates the association on each target; Settings row live
-- [ ] `local-pdf` behavior spec passes; HAT (Linux, Windows) walked
+- [x] Leg 1 decision table + security assessment in the flight log; DD1/DD5/DD9 rulings applied
+- [x] Local PDFs open from second-instance intake in a fresh burner, DD12 probes green
+- [x] Packaging generates the association on each target; Settings row live
+- [ ] `local-pdf` behavior spec passes; HAT (Linux, Windows) walked *(spec: 10/12, 2 deferred to the HAT; HAT: Windows walked, Linux skipped by the operator)*
 
 ### Adaptation Criteria
 
@@ -213,7 +213,7 @@ A `.pdf` file on the operator's machine opens in a Goldfinch tab — from the op
 - [x] `local-pdf-drop` — DD5 (Leg 1: no main-side witness, so toolbar / tab strip only): `Files` drop handled in the chrome preload's isolated world via `webUtils.getPathForFile`, one `gate.chrome` channel, main re-validation; a drop over a page stays the page's.
 - [x] `pdf-default-viewer` — DD6 module + Settings row + DD7 packaging (Windows offer-only via `installer.nsh`) + generated-file checks + drift guards + docs.
 - [x] `local-pdf-history-rearm` — *(added mid-HAT, 2026-12-18, operator option 2 after HAT step 8)*: the chrome's Back/Forward/Reload returns to a local PDF; the token is suspended (not deleted) on leave and re-armed only by the chrome's own history verb; deleted at destroy.
-- [ ] `hat-local-pdf` — packaged Linux (deb; AppImage once integrated) and Windows: open from the OS (cold and running), "Open with", the default-viewer control, drag-and-drop on the toolbar / tab strip, and over a page (incl. an upload zone) confirming the page keeps it, non-PDF refused, the Windows `.pdf` default untouched by install and uninstall; Flight 1's three `[by-eye]` carry-overs.
+- [x] `hat-local-pdf` — packaged Linux (deb; AppImage once integrated) and Windows: open from the OS (cold and running), "Open with", the default-viewer control, drag-and-drop on the toolbar / tab strip, and over a page (incl. an upload zone) confirming the page keeps it, non-PDF refused, the Windows `.pdf` default untouched by install and uninstall; Flight 1's three `[by-eye]` carry-overs.
 
 ---
 

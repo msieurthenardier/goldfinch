@@ -1,6 +1,6 @@
 # Leg: hat-local-pdf
 
-**Status**: in-flight
+**Status**: completed
 **Flight**: [Goldfinch as the System PDF Viewer](../flight.md)
 
 ## Objective
@@ -84,6 +84,6 @@ Linux and Windows are each walked unless a step names one platform.
 
 ## Acceptance Criteria
 
-- [ ] Every step passes on the platforms it names, or a failure is fixed and re-verified, or the operator accepts it as a known issue recorded in the flight log.
-- [ ] The Windows `.pdf` default is identical before install, after install, and after uninstall.
-- [ ] The Referer measurement and the drag observations are recorded in the flight log.
+- [x] Every step passes on the platforms it names, or a failure is fixed and re-verified, or the operator accepts it as a known issue recorded in the flight log. *(Windows: steps 1-10 pass; step 7 nit fixed (HAT fix 1) and step 8 Back fixed (leg 7), both re-verified; parts of step 9a and all of step 11 skipped by the operator. Linux: skipped by the operator. Recorded in the flight log.)*
+- [ ] The Windows `.pdf` default is identical before install, after install, and after uninstall. *(Before and after install: verified identical. After uninstall: not verified, step 11 skipped by the operator.)*
+- [x] The Referer measurement and the drag observations are recorded in the flight log.
