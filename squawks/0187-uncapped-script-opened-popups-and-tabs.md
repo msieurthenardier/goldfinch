@@ -1,6 +1,6 @@
 # Squawk 0187: A page can open an unbounded burst of popups, or of tabs, with or without a click
 
-**Status**: open
+**Status**: escalated
 **Type**: defect
 **Severity**: routine
 **Reported**: 2026-11-14
@@ -21,3 +21,6 @@ A per-opener limit on windows and tabs opened without a fresh user activation, d
 
 ## Sign-Off
 *(written at completion)*
+
+## Disposition
+**Escalated** (2026-12-19, routine maintenance): fails criterion 2 (no design decisions). Choosing the cap number, whether it requires a fresh user activation, per-opener versus per-window counting, and how popups and converted tabs share one budget are all design calls; the squawk body already says so. → page-initiated actions sortie (candidate; not yet planned). Its scope is listed in [maintenance/2026-12-19.md](../maintenance/2026-12-19.md) *Known Debt Carried Forward*, together with 0187, 0196 and 0197, opener-keyed download stamps, and the blocked-download notice. Link the sortie here once it exists.
