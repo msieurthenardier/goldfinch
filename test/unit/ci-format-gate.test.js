@@ -1,10 +1,10 @@
 'use strict';
 
 // Source-pin for squawk 0042 (CI format gate has no test guard). Flight 5 wired
-// `npm run format:check` into ci/tasks/lint.yml and .github/workflows/ci.yml, and added
+// `npm run format:check` into the CI workflow (.github/workflows/ci.yml), and added
 // the script to package.json — verified once by hand, guarded by nothing. A future edit
-// to either CI file or to package.json's scripts could silently drop the gate. This test
-// statically parses the three files as text — no boot, no YAML/JSON execution beyond
+// to the CI file or to package.json's scripts could silently drop the gate. This test
+// statically parses the files as text — no boot, no YAML/JSON execution beyond
 // JSON.parse of package.json — and asserts presence/ordering, matching the static-parse
 // house style used by test/unit/seam-contract.test.js and
 // test/unit/a11y-audit-exit-codes.test.js for scripts/a11y-audit.mjs.
@@ -21,7 +21,6 @@ const path = require('path');
 
 const REPO_ROOT = path.join(__dirname, '../..');
 const PACKAGE_JSON = path.join(REPO_ROOT, 'package.json');
-const LINT_YML = path.join(REPO_ROOT, 'ci/tasks/lint.yml');
 const CI_YML = path.join(REPO_ROOT, '.github/workflows/ci.yml');
 const PRETTIERIGNORE = path.join(REPO_ROOT, '.prettierignore');
 
@@ -37,21 +36,6 @@ test('package.json: format and format:check scripts are pinned to prettier', () 
     pkg.scripts.format,
     'prettier --write .',
     `expected scripts.format === 'prettier --write .', found ${JSON.stringify(pkg.scripts.format)}`
-  );
-});
-
-test('ci/tasks/lint.yml: runs npm run lint before npm run format:check', () => {
-  const source = fs.readFileSync(LINT_YML, 'utf8');
-
-  const lintIdx = source.indexOf('npm run lint');
-  assert.ok(lintIdx !== -1, 'ci/tasks/lint.yml does not contain "npm run lint"');
-
-  const formatCheckIdx = source.indexOf('npm run format:check');
-  assert.ok(formatCheckIdx !== -1, 'ci/tasks/lint.yml does not contain "npm run format:check"');
-
-  assert.ok(
-    lintIdx < formatCheckIdx,
-    'ci/tasks/lint.yml must run "npm run lint" before "npm run format:check", found the reverse order'
   );
 });
 

@@ -60,7 +60,7 @@ the upload, the attestation and the publish even though the other platforms fini
 - A failed audit leaves the draft release behind; the next run reuses it. Harmless.
 - An advisory published after a commit merged can fail a later tag. That is intended: fix it with a dependency bump, never by lowering the gate.
 - A transient registry or advisory-API failure fails the release closed. The remedy is a re-run. Never add retry-then-pass logic.
-- `ci.yml` and `ci/tasks/audit.yml` remain the PR-time gates; this step is the release's own, so a release cannot be cut from a commit that never passed.
+- `ci.yml` (its *Dependency audit* step) remains the PR-time gate; this step is the release's own, so a release cannot be cut from a commit that never passed.
 - The step's first live confirmation on the tag path is the next real release (candidate or stable); a manual dispatch shows it runs and passes on the dispatch path only.
 
 ## The stable-tag rule
@@ -246,7 +246,7 @@ measurement; see *Accepted, not fixed* below), and `WasmTrapHandlers` (Electron'
 table, so any of these changing by accident fails the packaging step too.
 
 - **Check a build:** `node scripts/check-fuses.mjs <path-to-binary>` (CI runs it on
-  `dist/linux-unpacked/goldfinch` after packing: `ci/tasks/package-linux.yml`, and the *Check Electron
+  `dist/linux-unpacked/goldfinch` after packing: the *Check Electron
   fuses* step of `.github/workflows/ci.yml`; the release workflow's `build` job runs it on every
   platform's unpacked app). Exit 0 only when the table matches.
 - **Read them from an installed build:** `npx electron-fuses read --app <path-to-binary>` (the `goldfinch`
