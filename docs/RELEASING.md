@@ -399,5 +399,8 @@ plan DD8) is planned to walk it. That leg strikes an item it has walked (the row
   `MimeType`. Updates re-run `customInstall` (idempotent) and skip the uninstall deletes
   (`${isUpdated}`-guarded), so the operator's default survives an update. Upgrading **from** a
   pre-include version runs that old uninstaller, which has no macro — expected. The Windows half is
-  accepted by the sortie's Windows HAT (leg 3), not from CI. `desktopName: goldfinch.desktop` also
+  accepted by the sortie's Windows HAT (leg 3), not from CI. The same include offers PDF opening
+  (`GoldfinchPDF` ProgID, `.pdf` `OpenWithProgids`, `Capabilities\FileAssociations`) without taking the `.pdf`
+  default: no `fileAssociations` exists at the top level or under `win`/`nsis`, and the PDF keys are deleted only
+  inside `${ifNot} ${isUpdated}`. `desktopName: goldfinch.desktop` also
   changes the dev app_id/WM_CLASS (dev runs `electron .` against this `package.json`).

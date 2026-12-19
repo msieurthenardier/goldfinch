@@ -366,8 +366,8 @@ test('a nested async thunk is NOT a violation — it is not a suspension point o
   // this and generate false positives against code a later leg will plausibly write.
   const real = realSource();
   const mutated = real.replace(
-    "queueChromeSend(target, () => ['adopt-tab', buildAdoptPayload(p, wc)]);",
-    "queueChromeSend(target, async () => ['adopt-tab', await buildAdoptPayload(p, wc)]);"
+    "queueChromeSend(target, () => ['adopt-tab', buildAdoptPayload(p, wc, entry)]);",
+    "queueChromeSend(target, async () => ['adopt-tab', await buildAdoptPayload(p, wc, entry)]);"
   );
   assertMutated(real, mutated, 'nested-async-thunk');
 

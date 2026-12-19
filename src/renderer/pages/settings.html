@@ -16,6 +16,8 @@
     <script src="search-engines.js" type="module"></script>
     <!-- Sortie 01 leg 2: pure copy model for the Default browser row (settings.js). -->
     <script src="default-browser-row-model.js" type="module"></script>
+    <!-- Mission 26 F2 leg 5: pure copy model for the Default PDF viewer row. -->
+    <script src="default-pdf-viewer-row-model.js" type="module"></script>
     <script src="update-notice-model.js" type="module"></script>
     <script src="shields-isolation-model.js" type="module"></script>
     <script src="settings.js" type="module"></script>
@@ -77,6 +79,14 @@
           <p id="default-browser-status" role="status"></p>
           <p id="default-browser-failure" role="status"></p>
           <button id="default-browser-make-default" class="settings-btn" type="button">Make default</button>
+        </fieldset>
+        <!-- Default PDF viewer (Mission 26 F2 leg 5 / DD6): same shape; copy comes from
+             default-pdf-viewer-row-model.js. Ids are stable. -->
+        <fieldset class="shields-group default-browser-group">
+          <legend>Default PDF viewer</legend>
+          <p id="default-pdf-status" role="status"></p>
+          <p id="default-pdf-failure" role="status"></p>
+          <button id="default-pdf-make-default" class="settings-btn" type="button">Make default</button>
         </fieldset>
         <!-- Bookmarks bar toggle (M15 F1 Leg 3, DD7): the restore-session checkbox's
              sibling — settingsSet('bookmarksBarEnabled', …) keeps every window's bar

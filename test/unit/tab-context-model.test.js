@@ -309,3 +309,24 @@ test('absent moveTargets defaults to none — every pre-F8 caller is unaffected'
     'tab:reopen-closed'
   ]);
 });
+
+// Mission 26 Flight 2 (leg `local-pdf-chrome`): a local-PDF tab has no Duplicate; moves stay.
+test('isLocalPdf:true omits only tab:duplicate; the moves and the rest are unaffected', () => {
+  const base = { tabId: 't1', isLastTab: false, tabsToRight: 2, stackSize: 3, moveTargets: [win(7, 'GitHub')] };
+  const plain = ids(tabContextModel(base));
+  const pdf = ids(tabContextModel({ ...base, isLocalPdf: true }));
+  assert.deepEqual(
+    pdf,
+    plain.filter((id) => id !== 'tab:duplicate')
+  );
+  assert.ok(pdf.includes('tab:move-new-window'));
+  assert.ok(pdf.includes('tab:move-window:7'));
+  assert.equal(pdf.includes('tab:duplicate'), false);
+  assert.deepEqual(tabContextModel({ ...base, isLocalPdf: false }), tabContextModel(base), 'default is false');
+});
+
+test('isLocalPdf:true on a sole tab: close and reopen only, no dangling separator', () => {
+  const model = tabContextModel({ tabId: 't', isLastTab: true, tabsToRight: 0, stackSize: 0, isLocalPdf: true });
+  assert.deepEqual(ids(model), ['tab:close']);
+  assert.equal(seps(model), 0);
+});

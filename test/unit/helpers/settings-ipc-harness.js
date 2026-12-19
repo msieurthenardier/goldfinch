@@ -136,6 +136,10 @@ function makeSettingsIpcHarness(overrides = {}) {
     defaultBrowser: {
       getStatus: (...args) => ({ fake: 'status', args }),
       makeDefault: async (...args) => ({ fake: 'made', args })
+    },
+    defaultPdfViewer: {
+      getStatus: async (...args) => ({ fake: 'pdf-status', args }),
+      makeDefault: async (...args) => ({ fake: 'pdf-made', args })
     }
   });
 

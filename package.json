@@ -68,7 +68,16 @@
         "zip"
       ],
       "category": "public.app-category.utilities",
-      "identity": null
+      "identity": null,
+      "fileAssociations": [
+        {
+          "ext": "pdf",
+          "name": "PDF Document",
+          "mimeType": "application/pdf",
+          "role": "Viewer",
+          "rank": "Alternate"
+        }
+      ]
     },
     "win": {
       "target": [
@@ -97,7 +106,14 @@
       ],
       "category": "Network",
       "syncDesktopName": true,
-      "maintainer": "msieurthenardier <msieurthenardier@gmail.com>"
+      "maintainer": "msieurthenardier <msieurthenardier@gmail.com>",
+      "fileAssociations": [
+        {
+          "ext": "pdf",
+          "name": "PDF Document",
+          "mimeType": "application/pdf"
+        }
+      ]
     }
   },
   "dependencies": {

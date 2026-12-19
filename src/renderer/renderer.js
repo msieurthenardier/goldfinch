@@ -1115,7 +1115,7 @@ window.goldfinch.onOpenTab(({ url, openerPartition }) => {
 });
 // Sortie 01: OS-handed URLs; live before the boot chain below so queued sends flush into it.
 const externalUrls = createExternalUrlsController({
-  onOpenExternalUrls: (cb) => window.goldfinch.onOpenExternalUrls(cb),
+  bridge: window.goldfinch,
   createTab
 });
 

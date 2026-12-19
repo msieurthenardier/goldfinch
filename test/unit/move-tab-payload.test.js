@@ -175,3 +175,28 @@ test('C4: the adopt payload shows no credentials, from the live wc and from the 
   // the validated snapshot itself is untouched (main keeps the real address)
   assert.equal(p.url, 'https://u:p@a.example/snap');
 });
+
+// Mission 26 Flight 2 (leg `local-pdf-open`, AC 7): the entry-aware address and the `localPdf` flag.
+test('buildAdoptPayload with a local-PDF entry: url is the display path, localPdf rides, the token address never does', () => {
+  const p = validateMoveTabPayload(GOOD);
+  const address = `goldfinch-file://${'d'.repeat(48)}/a.pdf`;
+  const entry = { localPdf: { displayPath: '/docs/a.pdf', token: 'd'.repeat(48), address } };
+  const adopt = buildAdoptPayload(p, liveWc(address, 'a.pdf'), entry);
+  assert.equal(adopt.url, '/docs/a.pdf');
+  assert.deepEqual(adopt.localPdf, { displayPath: '/docs/a.pdf' });
+  assert.equal(JSON.stringify(adopt).includes('d'.repeat(48)), false);
+  // the renderer's snapshot url is also replaced when the wc is gone
+  assert.equal(buildAdoptPayload({ ...p, url: address }, null, entry).url, '/docs/a.pdf');
+  // a display path with control characters is cleaned
+  const nasty = { localPdf: { displayPath: '/docs/a\u202eb.pdf' } };
+  assert.equal(buildAdoptPayload(p, liveWc(address, 't'), nasty).url, '/docs/ab.pdf');
+});
+
+test('buildAdoptPayload without an entry, or with a plain entry, is today’s payload (no localPdf key)', () => {
+  const p = validateMoveTabPayload(GOOD);
+  for (const entry of [undefined, null, {}, { localPdf: null }]) {
+    const adopt = buildAdoptPayload(p, liveWc('https://a.example/deep', 'Deep A'), entry);
+    assert.equal('localPdf' in adopt, false);
+    assert.equal(adopt.url, 'https://a.example/deep');
+  }
+});

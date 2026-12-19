@@ -42,7 +42,7 @@ const GATE_FILE = 'ipc-gate.js';
 /** @type {readonly string[]} */
 const RAW_EXCEPTIONS = Object.freeze([]);
 const EXPECTED_RAW_EXCEPTIONS = 0;
-const EXPECTED_CHANNELS = 213;
+const EXPECTED_CHANNELS = 216;
 
 const GATE_CLASS = {
   chrome: 'chrome',
@@ -55,12 +55,12 @@ const GATE_CLASS = {
   findOrOwningChrome: 'find-or-owning-chrome'
 };
 
-// Class totals over the whole table (this leg's 91 + the 40 before + the 74 internal).
+// Class totals over the whole table (this leg's 91 + the 40 before + the 78 internal at the time; 80 since Mission 26 F2 leg 5).
 const EXPECTED_CLASS_COUNTS = {
-  chrome: 62,
+  chrome: 63,
   'owning-chrome': 30,
   'chrome-or-internal': 2,
-  internal: 78,
+  internal: 80,
   'tab-guest': 13,
   sheet: 20,
   find: 1,

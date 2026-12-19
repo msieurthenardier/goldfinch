@@ -207,6 +207,8 @@ const CHANNEL_CLASS = Object.freeze({
   'automation:set-port': 'internal',
   'default-browser:get-status': 'internal',
   'default-browser:make-default': 'internal',
+  'default-pdf-viewer:get-status': 'internal',
+  'default-pdf-viewer:make-default': 'internal',
   'automation:find-free-port': 'internal',
   'clipboard:write': 'internal',
   'automation:list-keys': 'internal',
@@ -219,6 +221,7 @@ const CHANNEL_CLASS = Object.freeze({
   'unpin-toolbar-item': 'chrome',
   'toggle-bookmarks-bar': 'chrome',
   'chrome-welcome-set': 'chrome',
+  'chrome-drop-files': 'chrome',
   // register-update-ipc.js
   'update:get-state': 'chrome-or-internal',
   'update:open-release-page': 'chrome',

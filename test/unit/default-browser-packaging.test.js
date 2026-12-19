@@ -86,7 +86,7 @@ test('every delete is structurally inside the ${ifNot} ${isUpdated} block', () =
       assert.ok(inUn && guarded, `unguarded delete: ${line.trim()}`);
     }
   }
-  assert.equal(deletes, 3);
+  assert.equal(deletes, 5);
 });
 
 test('ms-settings registeredAppUser equals the RegisteredApplications value name (drift guard)', () => {
@@ -94,4 +94,88 @@ test('ms-settings registeredAppUser equals the RegisteredApplications value name
   const user = new URL(WIN_DEFAULT_APPS_URL).searchParams.get('registeredAppUser');
   assert.ok(user);
   assert.ok(nsh.includes(`"Software\\RegisteredApplications" "${user}" `));
+});
+
+// ---- Mission 26 F2 leg 5 (DD7): PDF — offer, never take over ----
+
+const PDF_ASSOC = { ext: 'pdf', name: 'PDF Document', mimeType: 'application/pdf' };
+
+test('fileAssociations: linux and mac declare the PDF entry; macOS ranks it Alternate', () => {
+  assert.deepEqual(pkg.build.linux.fileAssociations, [PDF_ASSOC]);
+  assert.deepEqual(pkg.build.mac.fileAssociations, [{ ...PDF_ASSOC, role: 'Viewer', rank: 'Alternate' }]);
+  assert.equal(pkg.build.mac.fileAssociations[0].rank, 'Alternate', 'Default would be a claim, not an offer');
+});
+
+test('NO fileAssociations at the top level, under win, or under nsis (the NSIS association takes the .pdf default)', () => {
+  assert.equal(Object.hasOwn(pkg.build, 'fileAssociations'), false);
+  assert.equal(Object.hasOwn(pkg.build.win, 'fileAssociations'), false);
+  assert.equal(Object.hasOwn(pkg.build.nsis, 'fileAssociations'), false);
+  // dmg/deb/appImage blocks never carry one either: only linux and mac are allowed.
+  const owners = Object.entries(pkg.build)
+    .filter(([, v]) => v && typeof v === 'object' && Object.hasOwn(v, 'fileAssociations'))
+    .map(([k]) => k)
+    .sort();
+  assert.deepEqual(owners, ['linux', 'mac']);
+});
+
+// Every WriteRegStr line as { key, name, value }, tolerant of quoting and a trailing backslash.
+function writesOf(text) {
+  const out = [];
+  for (const line of text.split('\n')) {
+    const m = /^\s*WriteRegStr\s+\S+\s+(["'])(.*?)\1\s+(["'])(.*?)\3\s+(?:(["'])(.*?)\5|(\S+))\s*$/.exec(line);
+    if (m) out.push({ key: m[2].replace(/\\+$/, ''), name: m[4], value: m[6] ?? m[7] });
+  }
+  return out;
+}
+const writes = () => writesOf(nsh);
+const pdfDefaultWrites = (all) => all.filter((w) => /^Software\\Classes\\\.pdf$/i.test(w.key) && w.name === '');
+
+test('installer.nsh never writes the .pdf default value or a UserChoice', () => {
+  const all = writes();
+  assert.ok(all.length > 10, 'the write parser sees the include');
+  assert.deepEqual(pdfDefaultWrites(all), []);
+  assert.doesNotMatch(nsh, /UserChoice/i);
+  // And the offer is really there: OpenWithProgids + Capabilities FileAssociations.
+  assert.ok(all.some((w) => w.key === 'Software\\Classes\\.pdf\\OpenWithProgids' && w.name === 'GoldfinchPDF'));
+  assert.ok(
+    all.some(
+      (w) =>
+        w.key === 'Software\\Clients\\StartMenuInternet\\Goldfinch\\Capabilities\\FileAssociations' &&
+        w.name === '.pdf' &&
+        w.value === 'GoldfinchPDF'
+    )
+  );
+});
+
+test('the .pdf-default scan sees planted default writes (quoted, single-quoted, trailing backslash)', () => {
+  for (const planted of [
+    '  WriteRegStr SHELL_CONTEXT "Software\\Classes\\.pdf" "" "GoldfinchPDF"',
+    "  WriteRegStr SHELL_CONTEXT 'Software\\Classes\\.pdf\\' '' 'GoldfinchPDF'",
+    '  WriteRegStr HKCU "Software\\Classes\\.pdf" "" GoldfinchPDF'
+  ]) {
+    assert.equal(pdfDefaultWrites(writesOf(nsh + '\n' + planted + '\n')).length, 1, planted);
+  }
+});
+
+test('GoldfinchPDF is the same ProgID across the writes, the Capabilities entry and the delete', () => {
+  const progIdKeys = writes().filter((w) => /^Software\\Classes\\GoldfinchPDF(\\|$)/.test(w.key));
+  assert.ok(progIdKeys.length >= 4);
+  assert.match(
+    nsh,
+    /WriteRegStr SHELL_CONTEXT "Software\\Classes\\GoldfinchPDF\\shell\\open\\command" "" '"\$INSTDIR\\\$\{APP_EXECUTABLE_FILENAME\}" "%1"'/
+  );
+  const names = new Set(nsh.match(/Goldfinch[A-Za-z]*PDF|GoldfinchPDF[A-Za-z]*/g));
+  assert.deepEqual([...names], ['GoldfinchPDF']);
+  assert.match(nsh, /DeleteRegKey SHELL_CONTEXT "Software\\Classes\\GoldfinchPDF"/);
+  assert.match(nsh, /DeleteRegValue SHELL_CONTEXT "Software\\Classes\\\.pdf\\OpenWithProgids" "GoldfinchPDF"/);
+  // The Capabilities value names the ProgID the writes define.
+  assert.match(nsh, /Capabilities\\FileAssociations" "\.pdf" "GoldfinchPDF"/);
+});
+
+test('the default-PDF-viewer module reuses the shared Windows Default apps URL (no second literal)', () => {
+  const { WIN_DEFAULT_APPS_URL } = require('../../src/main/default-browser');
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'main', 'default-pdf-viewer.js'), 'utf8');
+  assert.ok(src.includes("require('./default-browser')"));
+  assert.doesNotMatch(src, /ms-settings:/);
+  assert.ok(WIN_DEFAULT_APPS_URL.startsWith('ms-settings:'));
 });

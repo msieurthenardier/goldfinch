@@ -3,9 +3,23 @@
 // Preload for the browser UI (the renderer that draws toolbar, tabs, media panel).
 // Exposes a minimal, audited surface to the renderer via contextBridge.
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const { INTERNAL_PARTITION } = require('../shared/internal-page');
 const { isMcpAutomationEnabled } = require('../shared/automation-dev');
+const { createFileDropHandlers } = require('./chrome-file-drop');
+
+// Mission 26 Flight 2 (leg `local-pdf-drop`, DD5): OS file drops onto the chrome. The listeners live HERE,
+// not in the page world, because `webUtils.getPathForFile` needs the original `File` (a `File` crossing
+// `contextBridge` is a clone). The paths go to main on ONE literal channel; no bridge method exists and
+// nothing (path or File) reaches the main world.
+{
+  const drop = createFileDropHandlers({
+    getPathForFile: (file) => webUtils.getPathForFile(file),
+    send: (payload) => ipcRenderer.send('chrome-drop-files', payload)
+  });
+  globalThis.document.addEventListener('dragover', drop.onDragOver);
+  globalThis.document.addEventListener('drop', drop.onDrop);
+}
 
 contextBridge.exposeInMainWorld('goldfinch', {
   // --- platform ---
@@ -224,6 +238,10 @@ contextBridge.exposeInMainWorld('goldfinch', {
   // Sortie 01 (default browser): OS-handed http(s) URLs (cold argv / second-instance /
   // open-url), already filtered main-side. Forward only the array.
   onOpenExternalUrls: (cb) => ipcRenderer.on('open-external-urls', (_e, payload) => cb(payload && payload.urls)),
+  // Mission 26 Flight 2: OS-handed local PDFs (cold argv / second-instance / open-file), already admitted
+  // main-side. Forward only the array of `{ handle, displayPath, fileName }`; the chrome trades each handle for
+  // a tab through `tab-create`. A main->chrome listener, not a table row.
+  onOpenLocalPdfs: (cb) => ipcRenderer.on('open-local-pdfs', (_e, payload) => cb(payload && payload.files)),
   // Fired by main's before-input-event Ctrl+F capture (DD2/SC4). No payload —
   // the renderer resolves the active tab via activeTab(). Mirrors onOpenTab.
   onOpenFind: (cb) => ipcRenderer.on('open-find', () => cb()),

@@ -2,7 +2,7 @@
 'use strict';
 
 const { isSafeColor } = require('../shared/safe-color');
-const { addressForChrome } = require('../shared/display-url');
+const { chromeAddressFor } = require('./tab-entry-url');
 
 // Move-to-new-window payload rules (M09 Flight 6, DD5 + leg-4 design review H2).
 // Pure, Electron-free (the window-registry / closed-tab-capture precedent) so the
@@ -79,15 +79,19 @@ function validateMoveTabPayload(payload) {
  * Electron-free and offline-testable.
  * @param {MoveTabPayload} p
  * @param {{ isDestroyed: () => boolean, getURL: () => string, getTitle: () => string } | null} wc
- * @returns {{ wcId: number, url: string, title: string, favicon: string | null, container: ContainerSnapshot, trusted: boolean }}
+ * @param {{ localPdf?: { displayPath?: unknown } | null } | null} [entry]
+ *   Mission 26 Flight 2 (leg `local-pdf-open`, DD3): the tab's `tabViews` entry. For a local-PDF tab the address
+ *   is the display path (never the token address) and the payload carries `localPdf: { displayPath }` so the
+ *   adopting chrome keeps the flag; for every other tab the payload is unchanged.
+ * @returns {{ wcId: number, url: string, title: string, favicon: string | null, container: ContainerSnapshot, trusted: boolean, localPdf?: { displayPath: string } }}
  */
-function buildAdoptPayload(p, wc) {
+function buildAdoptPayload(p, wc, entry) {
   const live = wc && !wc.isDestroyed() ? wc : null;
   return {
     wcId: p.wcId,
     // Display only: the chrome shows this in the strip / address bar and never navigates or restores from it
     // (the move re-parents the existing view; reopen and restore take their URLs from main).
-    url: addressForChrome((live && live.getURL()) || p.url),
+    url: chromeAddressFor(entry, (live && live.getURL()) || p.url),
     title: (live && live.getTitle()) || p.title,
     favicon: p.favicon,
     container: p.container,
@@ -98,7 +102,10 @@ function buildAdoptPayload(p, wc) {
     // what a hostile chrome sender might try to smuggle. Only
     // `chrome-recovery.js`'s `buildRecoveryAdopts` ever passes `p.trusted:
     // true`, sourced from the registry ENTRY it is rebuilding from.
-    trusted: !!p.trusted
+    trusted: !!p.trusted,
+    ...(entry && entry.localPdf && typeof entry.localPdf.displayPath === 'string'
+      ? { localPdf: { displayPath: entry.localPdf.displayPath } }
+      : {})
   };
 }
 

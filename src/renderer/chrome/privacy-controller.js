@@ -379,6 +379,9 @@ export function createPrivacyController(deps) {
 
   function currentSite() {
     const tab = activeTab();
+    // A local-PDF tab has no site (leg `local-pdf-chrome`): its `tab.url` is a file PATH, which must never be
+    // parsed as a URL (`C:\x.pdf` parses as scheme `c:`). An explicit guard, so "Active on" hides on purpose.
+    if (tab && tab.localPdf) return '';
     if (tab && tab.privacy.net && tab.privacy.net.firstParty) return tab.privacy.net.firstParty;
     try {
       const h = new URL(tab.url).hostname.split('.');
@@ -525,13 +528,16 @@ export function createPrivacyController(deps) {
     body.appendChild(pJar());
 
     // Connection
-    const internal = !!(tab && isInternalPageUrl(tab.url || ''));
-    const secure = internal || (tab && /^https:/i.test(tab.url || ''));
+    // A local-PDF tab has no connection: "Local file" with NO tone class (the neutral variant `pSection` already
+    // has - the tone is optional), never `ok` or `bad`.
+    const local = !!(tab && tab.localPdf);
+    const internal = !local && !!(tab && isInternalPageUrl(tab.url || ''));
+    const secure = !local && (internal || (tab && /^https:/i.test(tab.url || '')));
     body.appendChild(
       pSection(
         'Connection',
-        secure ? 'ok' : 'bad',
-        internal ? 'Secure — Goldfinch page' : secure ? 'Secure — HTTPS' : 'Not secure — HTTP',
+        local ? '' : secure ? 'ok' : 'bad',
+        local ? 'Local file' : internal ? 'Secure — Goldfinch page' : secure ? 'Secure — HTTPS' : 'Not secure — HTTP',
         net && net.mixedContent ? `${net.mixedContent} insecure (mixed-content) request(s)` : ''
       )
     );

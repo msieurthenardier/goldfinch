@@ -113,6 +113,32 @@ Measured recipe (flight 03):
 - A second launch with a URL hands it to the first instance and exits; the Shields restart-to-apply relaunch
   keeps the same keys working. Stop by recorded pid; leave no process or port.
 
+## Opening a local PDF (OS intake)
+
+Mission 26 Flight 2. A `.pdf` the OS hands a RUNNING Goldfinch opens in its own tab (a fresh burner, the viewer on the
+`goldfinch-file:` scheme; spec `tests/behavior/local-pdf.md`). In dev the OS is stood in for by a second launch:
+
+1. Generate fixtures outside the repo: `node tests/behavior/fixtures/local-pdf/make-fixtures.mjs <scratch>/fx`
+   (`real.pdf`, `with space.pdf`, `naïve-ü.pdf`, `fake.pdf`, `report.txt`, `folder.pdf/`, `link.pdf`, `dangling.pdf`).
+2. Launch the first instance in the isolated profile (scratch `HOME` / `XDG_CONFIG_HOME` / `XDG_DATA_HOME` and a scratch
+   `user-dirs.dirs` for the downloads folder) with `GOLDFINCH_AUTOMATION_ADMIN=1 GOLDFINCH_AUTOMATION_DEV_MINT=1`.
+3. Hand it a file with the SAME environment: `node scripts/dev-launch.mjs <absolute path>` (more than one path in one
+   call opens one tab each, all but the last in the background). It arrives as `second-instance` argv and exits at once;
+   a path given on the FIRST launch is the cold-argv case. Paths must be absolute (the dev argv carries `.`); a relative
+   path, a directory, a dangling link, a non-`.pdf` name and a `.pdf`-named non-PDF (checked by its first five bytes)
+   are refused with no tab and no message.
+4. Read the tab with `enumerateTabs` (`url` is the PATH, `jarId` a `burner-…` id, `security` `none`); the token address
+   is only visible to an admin `evaluate` of `location.href` in the PDF tab. Enter on the unchanged path is driven by
+   `pressKey` on the chrome wcId after focusing `#address`; a changed value there is the positive control.
+5. **Never use the registered MCP servers**; leave no process (`appQuit` through a chrome `evaluate`, then stop only the
+   pids you started). The viewer's Save click is `[by-eye]`.
+6. **Dropping a PDF onto the tab strip / toolbar cannot be driven here.** WSLg completes no cross-application drag (a
+   Linux and a Windows Chrome control failed the same way; Leg 1 of the flight), so a real OS drop is verified only on
+   Windows (the flight's HAT). What IS checkable live: a chrome `evaluate` that dispatches a synthetic `dragover` + `drop`
+   with a script-built `File` onto `#tabs` opens nothing (a script-built `File` has no path, so this proves only the
+   empty-path refusal, not that the listener ran); the real-path handling is unit-tested with an injected
+   `getPathForFile` and a real gate.
+
 ## Web-compat triage
 
 A site "doesn't work in Goldfinch" (blank embed, "browser isn't supported", login loop).

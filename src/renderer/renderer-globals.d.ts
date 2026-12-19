@@ -273,6 +273,8 @@ interface GoldfinchBridge {
   onOpenTab(cb: (payload: { url: string; openerPartition?: string }) => void): void;
   /** Sortie 01: OS-handed http(s) URLs, pre-filtered by main; opened as untrusted default-jar tabs. */
   onOpenExternalUrls(cb: (urls: string[]) => void): void;
+  /** Mission 26 Flight 2: OS-handed local PDFs, admitted main-side; each `handle` is traded for a tab through `tab-create`. */
+  onOpenLocalPdfs(cb: (files: { handle: string; displayPath: string; fileName: string }[]) => void): void;
   /** Fired by the main-side Ctrl+F before-input-event capture (SC4/DD2). No payload. */
   onOpenFind(cb: () => void): void;
 
@@ -737,6 +739,8 @@ interface GoldfinchInternalBridge {
   }>;
   defaultBrowserGetStatus(): Promise<DefaultBrowserStatus>;
   defaultBrowserMakeDefault(): Promise<{ ok: boolean; status: DefaultBrowserStatus }>;
+  defaultPdfViewerGetStatus(): Promise<DefaultBrowserStatus>;
+  defaultPdfViewerMakeDefault(): Promise<{ ok: boolean; status: DefaultBrowserStatus }>;
   automationSetPort(port: number): Promise<{
     enabled: boolean;
     host: string;

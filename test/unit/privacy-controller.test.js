@@ -1002,3 +1002,56 @@ test("the indicator tooltip carries the model's port line, and a snapshot with n
   assert.equal(h.state.models.at(-1).port, undefined);
   assert.doesNotMatch(h.els.automationIndicator.title, /was in use/);
 });
+
+// ---------------------------------------------------------------------------
+// Mission 26 Flight 2 (leg `local-pdf-chrome`, AC 8): a local-PDF tab's privacy panel.
+// ---------------------------------------------------------------------------
+
+for (const displayPath of ['/docs/a.pdf', 'C:\\Users\\me\\a.pdf']) {
+  test(`local PDF (${displayPath}): Connection reads "Local file" with no tone, "Active on" is hidden, no site, "No site" cookies`, async () => {
+    const h = harness();
+    h.tabA.url = displayPath;
+    h.tabA.localPdf = { displayPath };
+    h.tabA.container = { ...h.tabA.container, burner: true };
+    h.tabA.privacy = {
+      ...h.tabA.privacy,
+      net: { ...fullNet, firstParty: '' },
+      cookies: { site: '', count: 0, list: [] }
+    };
+    h.ext.cfg = { ...h.baseShields };
+    const controller = await create(h);
+    controller.togglePrivacy(true);
+    const body = h.els.privacyBody;
+    const connection = body.children.find((c) => c.innerHTML.includes('ps-title">Connection<'));
+    assert.match(connection.innerHTML, /<div class="ps-main ">Local file<\/div>/);
+    assert.doesNotMatch(connection.innerHTML, /ps-main (ok|bad)/);
+    assert.doesNotMatch(connection.innerHTML, /HTTP|HTTPS/);
+    const pause = body.children[0].querySelector('[data-shield="pause"]');
+    assert.equal(pause.classList.contains('hidden'), true, '"Active on" hides through the live render path');
+    const cookies = body.children.find((c) => c.innerHTML.includes('ps-title">Cookies<'));
+    assert.match(cookies.innerHTML, />No site</);
+  });
+}
+
+test('"Active on" hides for a local-PDF tab even when net.firstParty is set; a plain tab shows it', async () => {
+  const h = harness();
+  h.tabA.privacy = { ...h.tabA.privacy, net: fullNet, cookies: fullCookies };
+  const controller = await create(h);
+  controller.togglePrivacy(true);
+  const pauseOf = () => h.els.privacyBody.children[0].querySelector('[data-shield="pause"]');
+  assert.equal(pauseOf().classList.contains('hidden'), false);
+  h.tabA.localPdf = { displayPath: 'C:\\x.pdf' };
+  h.tabA.url = 'C:\\x.pdf';
+  controller.renderPrivacy();
+  assert.equal(pauseOf().classList.contains('hidden'), true);
+});
+
+test('a plain https tab still reads Secure — HTTPS (the Connection row is otherwise unchanged)', async () => {
+  const h = harness();
+  h.tabA.privacy = { ...h.tabA.privacy, net: fullNet, cookies: fullCookies };
+  h.tabA.url = 'https://www.example.test/';
+  const controller = await create(h);
+  controller.togglePrivacy(true);
+  const connection = h.els.privacyBody.children.find((c) => c.innerHTML.includes('ps-title">Connection<'));
+  assert.match(connection.innerHTML, /ps-main ok">Secure — HTTPS/);
+});

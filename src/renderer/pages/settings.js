@@ -15,6 +15,10 @@ import { defaultBrowserRowModel } from './default-browser-row-model.js';
 import { updateNoticeModel, downloadResultHint, checkNowView } from './update-notice-model.js';
 // @ts-ignore — serving-path vs disk-path mismatch (see above)
 import { createAboutController } from './settings-about-controller.js';
+// @ts-ignore — serving-path vs disk-path mismatch (see above)
+import { defaultPdfViewerRowModel } from './default-pdf-viewer-row-model.js';
+// @ts-ignore — serving-path vs disk-path mismatch (see above)
+import { createDefaultPdfController } from './settings-default-pdf-controller.js';
 import {
   isolationModel,
   restartControl,
@@ -678,6 +682,14 @@ function bootReadGuard(apply, initial) {
   });
   window.addEventListener('pagehide', () => window.goldfinchInternal.offSettingsChanged(h), { once: true });
 })();
+
+/* ---- Default PDF viewer row (extracted: settings-default-pdf-controller.js) ---- */
+
+createDefaultPdfController({
+  document,
+  bridge: window.goldfinchInternal,
+  rowModel: defaultPdfViewerRowModel
+});
 
 /* ---- About / update notice controller (extracted: settings-about-controller.js) ---- */
 

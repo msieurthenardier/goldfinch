@@ -146,10 +146,34 @@ function createSessionRuntime(deps) {
     );
   }
 
+  // Mission 26 Flight 2 (leg `local-pdf-open`, DD3): a local-PDF tab's document is served from the app's own
+  // `goldfinch-file` scheme, whose host is the file's access token. Shields still SEES the request (measured in
+  // leg `local-pdf-spike`, row 14), but nothing about it may reach the privacy panel: no first party (the token),
+  // no "not secure" flag, and none of the viewer's own requests counted as a third party. Decided on the
+  // address alone, so it needs no tab lookup and cannot lag a navigation: the aggregate a local-PDF main-frame
+  // request starts is marked, and the next main-frame request replaces it.
+  const LOCAL_PDF_PREFIX = 'goldfinch-file:';
+  const isLocalPdfUrl = (url) => typeof url === 'string' && url.startsWith(LOCAL_PDF_PREFIX);
+
+  /** The first party Shields derives for a request: none for a local-PDF address or a local-PDF tab's own requests. */
+  function firstPartyOf(details) {
+    if (isLocalPdfUrl(details.url)) return '';
+    const aggregate = privacyByTab.get(details.webContentsId);
+    if (aggregate && aggregate.localPdf) return '';
+    return tabFirstParty(details.webContentsId) || registrableDomain(hostnameOf(details.url));
+  }
+
   function recordRequest(details, action) {
     const webContentsId = details.webContentsId;
     if (webContentsId == null) return;
     if (details.resourceType === 'mainFrame') {
+      if (isLocalPdfUrl(details.url)) {
+        const local = blankAggregate('');
+        local.localPdf = true;
+        privacyByTab.set(webContentsId, local);
+        schedulePrivacySend(webContentsId);
+        return;
+      }
       const aggregate = blankAggregate(registrableDomain(hostnameOf(details.url)));
       aggregate.secure = details.url.startsWith('https:');
       privacyByTab.set(webContentsId, aggregate);
@@ -162,6 +186,7 @@ function createSessionRuntime(deps) {
       aggregate = blankAggregate('');
       privacyByTab.set(webContentsId, aggregate);
     }
+    if (aggregate.localPdf) return; // the viewer's own requests are not the file's connections
     aggregate.total++;
     if (action === 'block') aggregate.blocked++;
     if (action === 'strip') {
@@ -197,7 +222,7 @@ function createSessionRuntime(deps) {
     session.__goldfinchShields = true;
 
     session.webRequest.onBeforeRequest((details, callback) => {
-      const firstParty = tabFirstParty(details.webContentsId) || registrableDomain(hostnameOf(details.url));
+      const firstParty = firstPartyOf(details);
       let action = 'allow';
       let response = {};
       if (details.resourceType !== 'mainFrame' && shields.active('block', firstParty)) {
@@ -223,7 +248,7 @@ function createSessionRuntime(deps) {
     });
 
     session.webRequest.onBeforeSendHeaders((details, callback) => {
-      const firstParty = tabFirstParty(details.webContentsId) || registrableDomain(hostnameOf(details.url));
+      const firstParty = firstPartyOf(details);
       const headers = details.requestHeaders;
       if (shields.active('strip', firstParty) && headers.Referer) {
         try {
@@ -236,7 +261,7 @@ function createSessionRuntime(deps) {
     });
 
     session.webRequest.onHeadersReceived((details, callback) => {
-      const firstParty = tabFirstParty(details.webContentsId) || registrableDomain(hostnameOf(details.url));
+      const firstParty = firstPartyOf(details);
       const headers = details.responseHeaders || {};
       // Sortie 02 DD3/DD6: isolation is native now (Chromium refuses the cookie), so
       // the response passes through UNMODIFIED; this only does the honest accounting.

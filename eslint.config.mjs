@@ -182,6 +182,7 @@ export default [
       'src/preload/vault-gesture-detach-watch.js',
       'src/preload/vault-capture-plan.js',
       'src/preload/guest-bookmark-drop.js',
+      'src/preload/chrome-file-drop.js',
       'src/preload/password-field-roles.js'
     ],
     languageOptions: { sourceType: 'commonjs', globals: { ...globals.node, ...globals.browser } },
@@ -237,6 +238,8 @@ export default [
       // settings-about-controller.js (sortie 09) is the About controller extracted from settings.js —
       // the same real-ES-module shape (`export function` needs sourceType: module).
       'src/renderer/pages/settings-about-controller.js',
+      // Mission 26 F2 leg 5: the Default PDF viewer row's controller, extracted the same way.
+      'src/renderer/pages/settings-default-pdf-controller.js',
       // Sortie 05: goldfinch://automation's controller + the scroll-spy shared with settings.js.
       'src/renderer/pages/automation.js',
       'src/renderer/pages/automation-key-flow.js',
