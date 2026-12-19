@@ -1,6 +1,6 @@
 # Squawk 0197: The `goldfinch/<ver>` app token still goes out on page-script requests
 
-**Status**: open
+**Status**: escalated
 **Type**: defect
 **Severity**: routine
 **Reported**: 2026-11-16
@@ -34,3 +34,6 @@ Note for whoever picks this up: a process-wide User-Agent change also reaches th
 
 ## Sign-Off
 *(written at completion)*
+
+## Disposition
+**Escalated** (2026-12-19, routine maintenance): fails criterion 2 and 3 (no design decisions; bounded blast radius). Moving the strip to `app.userAgentFallback` reaches the chrome view and the internal session, changes a pinned single-site invariant, and needs the squawk 0145 Cloudflare re-check. → page-initiated actions sortie (candidate; not yet planned). Its scope is listed in [maintenance/2026-12-19.md](../maintenance/2026-12-19.md) *Known Debt Carried Forward*, together with 0187, 0196 and 0197, opener-keyed download stamps, and the blocked-download notice. Link the sortie here once it exists.

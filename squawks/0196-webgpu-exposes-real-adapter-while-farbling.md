@@ -1,6 +1,6 @@
 # Squawk 0196: WebGPU exposes the real graphics adapter while farbling is on
 
-**Status**: deferred
+**Status**: escalated
 **Type**: defect
 **Severity**: routine
 **Reported**: 2026-11-16
@@ -32,3 +32,5 @@ Repro: any web tab with farbling on, in the page console —
 
 ## Disposition
 **Deferred**: logged as a holding record at the operator's request (2026-11-16); it does not pass the squawk gate as written. It fails criterion 2 (no design decisions): what a farbled page should get — a null adapter, or an adapter with generic `info` — is a design call, and so are `GPUAdapter.features` / `limits`, the worker and subframe copies of `navigator.gpu`, and keeping the answer consistent with the WebGL strings. Revisit when a farbling-hardening sortie is planned (`/mission-control:sortie`); the hook-disguise weak point noted in squawk 0195's triage (the sensor calls `Function.prototype.toString` on hooked functions) belongs in the same sortie.
+
+**Escalated** (2026-12-19, routine maintenance): fails criterion 2 (no design decisions). What a farbled page should be given (a null adapter, or generic `info`), together with `features`, `limits`, the worker and subframe copies, and consistency with the WebGL strings, is a design call (see the deferral note above). → page-initiated actions sortie (candidate; not yet planned). Its scope is listed in [maintenance/2026-12-19.md](../maintenance/2026-12-19.md) *Known Debt Carried Forward*, together with 0187, 0196 and 0197, opener-keyed download stamps, and the blocked-download notice. Link the sortie here once it exists.
