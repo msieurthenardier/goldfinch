@@ -1,6 +1,6 @@
 # Mission: Post-Quantum Readiness
 
-**Status**: active
+**Status**: completed
 
 ## Outcome
 
@@ -131,11 +131,11 @@ than assumed.
 - [x] **Backups keep restoring.** A backup exported before the change still restores on the new
   build, and a backup exported after it restores and carries no public-key lock. *(Unit-test
   verifiable, with a known-answer fixture of the pre-change format.)*
-- [ ] **The vault documentation tells the truth under a quantum assumption.** _(Docs done in Flight 1; the release-note text is drafted in its flight log and is checked off when the shipping version's notes carry it.)_ The threat model
+- [x] **The vault documentation tells the truth under a quantum assumption.** _(Docs done in Flight 1; the release-note half shipped in `docs/releases/v0.20.0.md`, ticked at the mission debrief, 2026-12-19.)_ The threat model
   names which secrets would fall and which would not, and says what an operator holding
   pre-change backups must do (compromise rotation, then delete the old backups). The release
   notes for the shipping version carry the same instruction.
-- [ ] **The browser's post-quantum posture is measured and recorded** _(Flight 2: key exchange measured and recorded, hybrid `X25519MLKEM768` everywhere including a burner tab and a packaged build. Root-store inheritance is **partial**: static evidence only, with no live differential below Chromium 164. The P-256 step of `tls-pq-posture` becomes the answer at Chromium 164 or later. The re-runnable check and the Electron-upgrade rule exist. Left open until the root-store half is measured.)_ on the shipping Electron
+- [ ] **The browser's post-quantum posture is measured and recorded** _(Flight 2: key exchange measured and recorded, hybrid `X25519MLKEM768` everywhere including a burner tab and a packaged build. Root-store inheritance is **partial**: static evidence only, with no live differential below Chromium 164. The P-256 step of `tls-pq-posture` becomes the answer at Chromium 164 or later. The re-runnable check and the Electron-upgrade rule exist. Left open until the root-store half is measured. Mission closed with this criterion open by operator ruling at the mission debrief (2026-12-19); the re-test is tracked as squawk 0250, deferred to Chromium 164 on or after 2027-03-15.)_ on the shipping Electron
   version: whether TLS key exchange is post-quantum hybrid, and whether Chrome's root-store
   constraints (the P-256 CA distrust) are inherited. A re-runnable check exists, and the
   Electron-upgrade rule says to re-run it. *(Behavior-test backed; needs network.)*
