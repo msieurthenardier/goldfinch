@@ -1,6 +1,6 @@
 # Flight: Goldfinch as the System PDF Viewer
 
-**Status**: landed
+**Status**: completed
 **Mission**: [PDFs Open in Goldfinch](../../mission.md)
 
 ## Contributing to Criteria
