@@ -1845,6 +1845,11 @@ on the *old* root key, which only a root-key rotation replaces. To retire them:
 2. Export a fresh backup (this version's exports carry no admin lock of any kind).
 3. Delete the older backups.
 
+The same holds for **filesystem copies** of `userData/vaults/manager.json` (an operating-system backup, a sync
+folder, a disk snapshot): the retired lock lives in that file, so a copy taken while it existed carries it on the
+same root key, and Replace or Remove in the live profile does not change the copy. The remedy is the same: **Rotate
+Everything…**, then delete or expire the older copies.
+
 Backups exported from this version on never contain an admin lock; restoring any backup, old or new,
 writes none into the live profile, so you create a new admin key after a restore.
 
