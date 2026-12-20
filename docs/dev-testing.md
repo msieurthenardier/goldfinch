@@ -323,6 +323,16 @@ GOLDFINCH_DOWNLOAD_TRACE=1 npm run dev:automation
 
 Prints ONE stdout line per download: `[download] decision=<save|block|divert> reason=<code>` (reasons: `pending-media`, `not-web-guest`, `gesture-unknown`, `no-click-page`, `no-click-opened-tab`, `no-click-unmarked-load`, `left-as-download`, `not-http`, `not-pdf`, `already-showing`, `cross-origin-frame`, `loop-guard`, `pdf-link`). Never a URL, file name or argument. A blocked download is otherwise silent by operator ruling, so this line is the only observable of a block (behavior spec `web-compat-pdf` step 9).
 
+### `GOLDFINCH_UNLOAD_TRACE`
+
+Opt-in trace of the unload guard (`src/main/unload-guard.js`; Mission 27 F1 leg `will-prevent-unload`). OFF by default; dev diagnostics only.
+
+```bash
+GOLDFINCH_UNLOAD_TRACE=1 npm run dev:automation
+```
+
+Prints ONE stdout line per `will-prevent-unload` decision: `[unload-guard] decision=<proceed-automation|proceed-bypass|asked|busy|none>`, and for `asked` a second-stage `outcome=<leave|stay|timeout|aborted>` when the dialog settles. Never a URL, host or title. `none` is a navigation nobody noted (a page's own `location.href`): it stays cancelled. A live run with the operator's verb raises a REAL native Leave/Stay dialog for up to 60 s (behavior spec `beforeunload-navigation`).
+
 ### `GOLDFINCH_FOCUS_TRACE`
 
 Opt-in trace of the main-side keyboard reclaim (`src/main/reclaim-chrome-focus.js`, sortie 11 leg

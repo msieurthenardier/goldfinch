@@ -515,3 +515,51 @@ test('DD16: a refused navigate (unsafe URL, internal session) writes no mark; an
   await navigate(10, 'https://example.com', plain);
   assert.doesNotThrow(() => goBack(10, plain));
 });
+
+// ---------------------------------------------------------------------------
+// Mission 27 Flight 1 (leg `will-prevent-unload`, DR2): the four ops note the automation verb AFTER resolve and
+// the internal check, BEFORE the Electron call.
+// ---------------------------------------------------------------------------
+
+test('unload guard: navigate / goBack / goForward / reload note noteAutomationVerb(wcId) between the checks and the Electron call', async () => {
+  const order = [];
+  const wc = makeGuestWc(10);
+  wc.loadURL = () => {
+    order.push('electron');
+    return Promise.resolve();
+  };
+  wc.navigationHistory.goBack = () => order.push('electron');
+  wc.navigationHistory.goForward = () => order.push('electron');
+  wc.reload = () => order.push('electron');
+  wc.reloadIgnoringCache = () => order.push('electron');
+  const deps = {
+    fromId: (id) => (id === 10 ? wc : null),
+    chromeContents: null,
+    noteAutomationVerb: (id) => order.push(`note:${id}`)
+  };
+  await navigate(10, 'https://example.com', deps);
+  goBack(10, deps);
+  goForward(10, deps);
+  reload(10, deps);
+  reload(10, deps, { ignoreCache: true });
+  assert.deepEqual(order, Array(5).fill(['note:10', 'electron']).flat());
+});
+
+test('unload guard: a refused op (unsafe URL, internal session, bad handle) notes nothing; an absent dep is fine', async () => {
+  const notes = [];
+  const wc = makeGuestWc(10);
+  const internal = makeInternalWc(11);
+  const deps = {
+    fromId: (id) => (id === 10 ? wc : id === 11 ? internal : null),
+    chromeContents: null,
+    allowInternal: true,
+    noteAutomationVerb: (id) => notes.push(id)
+  };
+  await assert.rejects(() => navigate(10, 'javascript:alert(1)', deps));
+  await assert.rejects(() => navigate(11, 'https://example.com', deps));
+  assert.throws(() => goBack(11, deps));
+  assert.throws(() => goBack(99, deps));
+  assert.deepEqual(notes, []);
+  const plain = { fromId: (id) => (id === 10 ? wc : null), chromeContents: null };
+  await navigate(10, 'https://example.com', plain);
+});

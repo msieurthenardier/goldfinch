@@ -133,11 +133,13 @@ function streamRange(fs, fd, start, end) {
  * @param {{
  *   fs: HandlerFs,
  *   store: { resolve: (token: unknown, partition: unknown) => { path: string, fileName: string } | null },
- *   partition: string
+ *   partition: string,
+ *   wcId?: number,
+ *   isPartitionInUse?: (partition: string, opts?: { exceptWcId?: unknown }) => boolean
  * }} deps
  * @returns {(request: Request) => Promise<Response>}
  */
-function createLocalPdfHandler({ fs, store, partition }) {
+function createLocalPdfHandler({ fs, store, partition, wcId, isPartitionInUse }) {
   const notFound = () => new Response(null, { status: 404 });
 
   return async function handleLocalPdf(request) {
@@ -157,6 +159,11 @@ function createLocalPdfHandler({ fs, store, partition }) {
       if (!TOKEN_SHAPE.test(token)) return notFound();
       const target = store.resolve(token, partition);
       if (!target) return notFound();
+      // Mission 27 F1 (PR1, B3): while another tab or popup shares this partition the token serves nothing.
+      // Synchronous, after the shape and store checks (a probe costs no scan), before any `fs` call. Absent
+      // predicate = unchecked; production wiring is pinned in `local-pdf-wiring-invariant.test.js`.
+      if (typeof isPartitionInUse === 'function' && isPartitionInUse(partition, { exceptWcId: wcId }))
+        return notFound();
       // The address names the file too; a different name is not this token's address.
       let requestedName;
       try {

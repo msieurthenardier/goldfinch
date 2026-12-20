@@ -546,6 +546,23 @@ test('rule 7 - an address that fails isSafeTabUrl never diverts (and absent safe
   expectDecision(pageFacts({ chain0: 'file:///etc/x.pdf', isSafeUrl: true }), 'save', 'not-http');
 });
 
+test("the viewer's own Save on a local-PDF tab (goldfinch-file address) saves as not-http", () => {
+  const addr = `goldfinch-file://${'ab'.repeat(24)}/doc.pdf`;
+  expectDecision(
+    pageFacts({
+      gesture: false,
+      initiator: '',
+      contentsUrl: addr,
+      url: addr,
+      chain0: addr,
+      filename: 'doc.pdf',
+      isSafeUrl: false
+    }),
+    'save',
+    'not-http'
+  );
+});
+
 test('rule order: a pending media record beats the no-click block; the no-click block beats the marker', () => {
   expectDecision(
     pageFacts({ pendingMatched: true, gesture: false, markerLeftAsDownload: true }),

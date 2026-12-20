@@ -54,22 +54,22 @@ const SITES = {
   },
   'register-tab-ipc.js :: reloadOrLoadEffective :: loadURL': {
     kind: 'marks',
-    why: 'every caller (reload / hard-reload) marks first: register-tab-ipc.js tab-navigate'
+    why: 'every caller (reload / hard-reload) marks first: register-tab-ipc.js runNavigateVerb (the tab-navigate verb body)'
   },
-  'register-tab-ipc.js :: tab-navigate :: loadURL': {
+  'register-tab-ipc.js :: runNavigateVerb :: loadURL': {
     kind: 'marks',
     why: 'markOperatorNavigation(wcId) in the same branch'
   },
-  'register-tab-ipc.js :: tab-navigate :: reload': { kind: 'marks', why: 'marks, then reloadOrLoadEffective' },
-  'register-tab-ipc.js :: tab-navigate :: reloadIgnoringCache': {
+  'register-tab-ipc.js :: runNavigateVerb :: reload': { kind: 'marks', why: 'marks, then reloadOrLoadEffective' },
+  'register-tab-ipc.js :: runNavigateVerb :: reloadIgnoringCache': {
     kind: 'marks',
     why: 'marks, then reloadOrLoadEffective'
   },
-  'register-tab-ipc.js :: tab-navigate :: goBack': {
+  'register-tab-ipc.js :: runNavigateVerb :: goBack': {
     kind: 'marks',
     why: 'markOperatorNavigation(wcId) in the same branch'
   },
-  'register-tab-ipc.js :: tab-navigate :: goForward': {
+  'register-tab-ipc.js :: runNavigateVerb :: goForward': {
     kind: 'marks',
     why: 'markOperatorNavigation(wcId) in the same branch'
   },

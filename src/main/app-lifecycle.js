@@ -18,6 +18,9 @@ function registerAppLifecycle({
   // Mission 26 Flight 1 (DD16): `(wcId) => void`, the operator-navigation mark the dev chrome channel's engine
   // threads (main.js builds it from the same marker store as the MCP engine).
   markOperatorNavigation,
+  // Mission 27 Flight 1: `(wcId) => void`, the automation-verb note for the unload guard, threaded like
+  // `markOperatorNavigation` (the dev chrome channel's engine).
+  noteAutomationVerb,
   // Leg `automation-input` (DD4): `{ begin }`, the shared injected-input counts the dev chrome channel's engine
   // brackets its input with (main.js builds the ONE store; the dev channel's engine is non-jar).
   injectedInput,
@@ -590,6 +593,7 @@ function registerAppLifecycle({
         injectedInput,
         // Mission 26 Flight 1 (DD16): the operator-navigation mark (grep-pinned at BOTH createEngine sites).
         markOperatorNavigation,
+        noteAutomationVerb,
         chromeForTab,
         raiseWindowForTab,
         getHistoryReads: {

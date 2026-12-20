@@ -79,7 +79,8 @@ function setup({
   documentMarks,
   injectedInput,
   downloadMarkers,
-  localPdfStore
+  localPdfStore,
+  unloadGuard
 } = {}) {
   const sends = [];
   const calls = [];
@@ -215,6 +216,7 @@ function setup({
     documentMarks,
     downloadMarkers,
     localPdfStore,
+    unloadGuard,
     logger: { warn() {} }
   });
   return {
@@ -3279,4 +3281,126 @@ test('local PDF (re-arm): a re-armed token whose step lands elsewhere is suspend
   t.wc.url = web;
   t.wc.emit('did-navigate-in-page', {}, web, false);
   assert.equal(store.stateOf(t.token, n), 'live');
+});
+
+// ---------------------------------------------------------------------------
+// Mission 27 Flight 1 (leg `will-prevent-unload`, AC5 / A7): the REAL `wireTabViewEvents` with a REAL guard.
+// ---------------------------------------------------------------------------
+
+function unloadSetup() {
+  const { createUnloadGuard } = require('../../src/main/unload-guard');
+  const guard = createUnloadGuard({
+    showConfirm: () => new Promise(() => {}),
+    watch: () => () => {},
+    now: () => Date.now(),
+    setTimeout: () => ({}),
+    clearTimeout: () => {},
+    logger: { warn() {} }
+  });
+  const h = setup({ unloadGuard: guard });
+  return { h, guard };
+}
+const willPrevent = () => ({
+  prevented: 0,
+  preventDefault() {
+    this.prevented += 1;
+  }
+});
+
+test('unload guard: the tab listener delegates - an automation record makes will-prevent-unload preventDefault', () => {
+  const { h, guard } = unloadSetup();
+  const wc = new FakeContents(21);
+  h.records.set(21, { tabViews: new Map([[21, {}]]), win: { id: 1 } });
+  h.wiring.wireTabViewEvents({ webContents: wc }, 21, 'persist:jar-a');
+  assert.equal(wc.listenerCount('will-prevent-unload'), 1);
+  guard.noteAutomationVerb(21);
+  const ev = willPrevent();
+  wc.emit('will-prevent-unload', ev);
+  assert.equal(ev.prevented, 1);
+  // single-use: the next event (no record) is today's behaviour
+  const ev2 = willPrevent();
+  wc.emit('will-prevent-unload', ev2);
+  assert.equal(ev2.prevented, 0);
+});
+
+test('unload guard: a record is cleared by the main-frame settle events and by destroy; a subframe fail-load does not clear', () => {
+  const { h, guard } = unloadSetup();
+  const wc = new FakeContents(22);
+  h.records.set(22, {
+    tabViews: new Map([[22, { view: { webContents: wc } }]]),
+    win: { id: 1 },
+    chromeView: { webContents: { isDestroyed: () => false, isFocused: () => false } }
+  });
+  h.wiring.wireTabViewEvents({ webContents: wc }, 22, 'persist:jar-a');
+  const fires = () => {
+    const ev = willPrevent();
+    wc.emit('will-prevent-unload', ev);
+    return ev.prevented;
+  };
+  for (const settle of [
+    () => wc.emit('did-stop-loading'),
+    () => wc.emit('did-fail-load', {}, -3, 'ERR_ABORTED', 'https://x.test/', true),
+    () => wc.emit('did-navigate', {}, 'https://x.test/'),
+    () => wc.emit('destroyed')
+  ]) {
+    guard.noteAutomationVerb(22);
+    settle();
+    assert.equal(fires(), 0);
+  }
+  guard.noteAutomationVerb(22);
+  wc.emit('did-fail-load', {}, -3, 'ERR_ABORTED', 'https://x.test/', false);
+  assert.equal(fires(), 1, 'a subframe failure does not settle the main-frame attempt');
+});
+
+test('unload guard: no listener on an internal tab, and none without a guard', () => {
+  const { h } = unloadSetup();
+  const internal = new FakeContents(23, true);
+  h.records.set(23, { tabViews: new Map([[23, {}]]) });
+  h.wiring.wireTabViewEvents({ webContents: internal }, 23, 'goldfinch-internal');
+  assert.equal(internal.listenerCount('will-prevent-unload'), 0);
+  const plain = setup();
+  const wc = new FakeContents(24);
+  plain.records.set(24, { tabViews: new Map([[24, {}]]) });
+  plain.wiring.wireTabViewEvents({ webContents: wc }, 24, 'persist:jar-a');
+  assert.equal(wc.listenerCount('will-prevent-unload'), 0);
+});
+
+test('unload guard: when the listener does not proceed it runs the local-PDF sweep; a throwing guard never escapes', () => {
+  const { createUnloadGuard } = require('../../src/main/unload-guard');
+  const suspended = [];
+  const localPdfStore = {
+    suspendAllForWc: (id, keep) => suspended.push([id, keep]),
+    forgetWc() {},
+    isLive: () => false,
+    fileNameOf: () => null
+  };
+  const guard = createUnloadGuard({
+    showConfirm: () => new Promise(() => {}),
+    watch: () => () => {},
+    now: () => Date.now(),
+    setTimeout: () => ({}),
+    clearTimeout: () => {},
+    logger: { warn() {} }
+  });
+  const h = setup({ unloadGuard: guard, localPdfStore });
+  const wc = new FakeContents(25);
+  h.records.set(25, { tabViews: new Map([[25, { localPdfSeen: new Map([['abc', true]]) }]]), win: { id: 1 } });
+  h.wiring.wireTabViewEvents({ webContents: wc }, 25, 'persist:jar-a');
+  wc.emit('will-prevent-unload', willPrevent());
+  assert.equal(suspended.length, 1, 'no record: not proceeding, so the sweep runs');
+  guard.noteAutomationVerb(25);
+  wc.emit('will-prevent-unload', willPrevent());
+  assert.equal(suspended.length, 1, 'proceeding: no sweep');
+  const throwing = {
+    onWillPreventUnload: () => {
+      throw new Error('x');
+    },
+    settled() {},
+    forget() {}
+  };
+  const h2 = setup({ unloadGuard: throwing });
+  const wc2 = new FakeContents(26);
+  h2.records.set(26, { tabViews: new Map([[26, {}]]) });
+  h2.wiring.wireTabViewEvents({ webContents: wc2 }, 26, 'persist:jar-a');
+  assert.doesNotThrow(() => wc2.emit('will-prevent-unload', willPrevent()));
 });

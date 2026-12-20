@@ -34,6 +34,7 @@
 const fs = require('fs');
 const path = require('path');
 const appDb = require('./app-db');
+const { recordUrlFor } = require('./downloads-payload');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -58,6 +59,9 @@ let docStore = null;
 
 /** @type {number} */
 let nextId = 1;
+
+/** True when the last applyStored rewrote a record's url (so load persists once). */
+let rewroteOnLoad = false;
 
 /** @type {Array<object>} */
 let records = [];
@@ -89,7 +93,8 @@ function validateRecord(r) {
   /** @type {{ id: number, url: string, filename: string, savePath: string | null, state: string, received: number, total: number, startTime: number, endTime: number, mime?: string, partition?: string, error?: string }} */
   const out = {
     id: r.id,
-    url: typeof r.url === 'string' ? r.url : '',
+    // A `goldfinch-file:` address held a live local-PDF token: it loads as the fixed string.
+    url: typeof r.url === 'string' ? recordUrlFor(r.url) : '',
     filename: r.filename,
     savePath: typeof r.savePath === 'string' ? r.savePath : null,
     state: r.state,
@@ -140,6 +145,7 @@ function save() {
  * @param {any} stored
  */
 function applyStored(stored) {
+  rewroteOnLoad = false;
   // Bad top-level shape (not an object, or a bare array) → empty.
   if (stored === null || typeof stored !== 'object' || Array.isArray(stored)) {
     nextId = 1;
@@ -153,6 +159,7 @@ function applyStored(stored) {
   for (const r of rawRecords) {
     const v = validateRecord(r);
     if (v) valid.push(v);
+    if (v && r && typeof r.url === 'string' && /** @type {any} */ (v).url !== r.url) rewroteOnLoad = true;
   }
   records = pruneOldest(valid);
 
@@ -206,7 +213,16 @@ function load(userDataPath, opts = {}) {
   const row = docStore.read();
 
   if (row !== null) {
+    rewroteOnLoad = false;
     parseAndApply(row);
+    // A load path whose result differs from the stored bytes persists it (once).
+    if (rewroteOnLoad) {
+      try {
+        save();
+      } catch {
+        // best-effort: the rewritten list is in memory, and the next save writes it.
+      }
+    }
     return;
   }
 

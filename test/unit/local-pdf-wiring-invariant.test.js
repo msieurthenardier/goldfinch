@@ -73,8 +73,8 @@ function failingPins({ mainSrc, files }) {
 
   // The handler is installed in exactly one place: the create, after an isProtocolHandled check.
   const installers = files.filter((f) => /protocol\.handle\(\s*'goldfinch-file'/.test(maskComments(f.src)));
-  if (installers.length !== 1 || installers[0].rel !== 'register-tab-ipc.js') {
-    fails.push("protocol.handle('goldfinch-file' appears only in register-tab-ipc.js");
+  if (installers.length !== 1 || installers[0].rel !== 'local-pdf-tab.js') {
+    fails.push("protocol.handle('goldfinch-file' appears only in local-pdf-tab.js");
   } else {
     const t = maskComments(installers[0].src);
     if (!/isProtocolHandled\(\s*'goldfinch-file'\s*\)[\s\S]{0,200}?protocol\.handle\(\s*'goldfinch-file'/.test(t)) {
@@ -83,11 +83,24 @@ function failingPins({ mainSrc, files }) {
     if (!/try\s*\{[\s\S]{0,400}?protocol\.handle\(\s*'goldfinch-file'[\s\S]{0,200}?catch\s*\(/.test(t)) {
       fails.push('the install is try-wrapped');
     }
-    if (!/peekLocalPdfHandle:\s*\(handle\)\s*=>\s*\{[\s\S]{0,200}?gate\.requireChrome\(event\)/.test(t)) {
+    if (!/takeHandle\(\s*localPdf\.handle,\s*winId\s*\)/.test(t)) {
+      fails.push('the handle is taken with the sender window id');
+    }
+  }
+  // The create path in register-tab-ipc.js calls the module with the SENDER's window id (leg
+  // `local-pdf-tab-extraction`: the peek and the take stay in the registrar, the install moved).
+  {
+    const tc = maskComments(readMainText(files, 'register-tab-ipc.js'));
+    if (!/peekLocalPdfHandle:\s*\(handle\)\s*=>\s*\{[\s\S]{0,200}?gate\.requireChrome\(event\)/.test(tc)) {
       fails.push('the handle peek resolves the sender window per call');
     }
-    if (!/takeHandle\(\s*localPdf\.handle,\s*rec\.win\.id\s*\)/.test(t)) {
-      fails.push('the handle is taken with the sender window id');
+    if (
+      !/localPdfTab\.takeForCreate\(\s*\{\s*localPdf\s*,\s*partition\s*,\s*winId:\s*rec\.win\.id\s*\}\s*\)/.test(tc)
+    ) {
+      fails.push('tab-create takes the handle with the sender window id');
+    }
+    if (!/localPdfTab\.installForView\(\s*view\s*,\s*localPdfFile\s*,\s*partition\s*\)/.test(tc)) {
+      fails.push('tab-create installs through the local-PDF module');
     }
   }
 
@@ -117,6 +130,7 @@ function failingPins({ mainSrc, files }) {
   ];
   for (const [name, re] of sites) if (!re.test(gw)) fails.push(`guest-wiring ${name} uses the helper`);
   const ti = maskComments(readMainText(files, 'register-tab-ipc.js'));
+  const lt = maskComments(readMainText(files, 'local-pdf-tab.js'));
   if (!/failure:\s*failureForEntry\(\s*entry\s*,/.test(ti) || !/crash:\s*crashForEntry\(\s*entry\s*,/.test(ti)) {
     fails.push('register-tab-ipc re-push set uses the helper');
   }
@@ -179,10 +193,74 @@ function failingPins({ mainSrc, files }) {
     .filter((f) => /\.rearm\(/.test(maskComments(f.src)))
     .map((f) => f.rel)
     .sort();
-  if (JSON.stringify(rearmFiles) !== JSON.stringify(['register-tab-ipc.js']))
-    fails.push('rearm( is called only from tab-navigate');
+  if (JSON.stringify(rearmFiles) !== JSON.stringify(['local-pdf-tab.js']))
+    fails.push('rearm( is called only from local-pdf-tab.js');
+  // FD sign-off (leg `local-pdf-tab-extraction`): the module's entry point is called in src/main/** only from
+  // register-tab-ipc.js `runNavigateVerb`'s reload / reloadIgnoringCache / goBack / goForward branches.
+  const rearmForFiles = files
+    .filter((f) => /\.rearmFor\(/.test(maskComments(f.src)))
+    .map((f) => f.rel)
+    .sort();
+  if (JSON.stringify(rearmForFiles) !== JSON.stringify(['register-tab-ipc.js']))
+    fails.push('rearmFor( is called only from register-tab-ipc.js');
+  {
+    const tv = maskComments(readMainText(files, 'register-tab-ipc.js'));
+    const calls = (tv.match(/\.rearmFor\(/g) || []).length;
+    const branch = (verb, dir) =>
+      new RegExp(
+        `verb === '${verb}'\\)\\s*\\{(?:(?!\\n\\s*\\} else)[\\s\\S])*?localPdfTab\\.rearmFor\\(\\s*wc\\s*,\\s*wcId\\s*,\\s*owner\\s*,\\s*${dir}\\s*\\)`
+      ).test(tv);
+    if (
+      calls !== 4 ||
+      !branch('reload', '0') ||
+      !branch('reloadIgnoringCache', '0') ||
+      !branch('goBack', '-1') ||
+      !branch('goForward', '1')
+    ) {
+      fails.push('rearmFor is called exactly from the four runNavigateVerb verb branches');
+    }
+  }
   if (files.some((f) => /automation[\\/]/.test(f.rel) && /rearm/.test(maskComments(f.src))))
     fails.push('automation never re-arms');
+
+  // Mission 27 F1 (leg `partition-predicate`): ONE partition predicate, wired everywhere it is asked.
+  for (const f of files) {
+    const m = maskComments(f.src);
+    if (/function\s+isPartitionLive\b|function\s+isPartitionInUse\b/.test(m)) {
+      fails.push('no function isPartitionLive / isPartitionInUse declaration in src/main');
+    }
+  }
+  const scanFiles = files
+    .filter((f) => /\.partition\s*===\s*partition/.test(maskComments(f.src)) && /popupWcId/.test(maskComments(f.src)))
+    .map((f) => f.rel)
+    .sort();
+  if (JSON.stringify(scanFiles) !== JSON.stringify(['partition-in-use.js'])) {
+    fails.push('partition-in-use.js is the only file that defines the partition scan');
+  }
+  if (!/isPartitionLive:\s*\(\w+\)\s*=>\s*isPartitionInUse\(\w+\)/.test(mm)) {
+    fails.push('Retry (isPartitionLive) is the one predicate');
+  }
+  if (
+    !/const makeLocalPdfHandler\s*=\s*\(partition,\s*wcId\)\s*=>\s*createLocalPdfHandler\(\{[^}]*\bwcId\b[^}]*\bisPartitionInUse\b[^}]*\}\)/.test(
+      mm
+    )
+  ) {
+    fails.push('makeLocalPdfHandler passes wcId and isPartitionInUse');
+  }
+  if (!/\bisPartitionInUse\b/.test(tabArgs)) fails.push('registerTabIpc receives isPartitionInUse');
+  if (!/makeLocalPdfHandler\(\s*partition\s*,\s*view\.webContents\.id\s*\)/.test(lt)) {
+    fails.push('tab-create builds the handler with the new view id');
+  }
+  if (!/if\s*\(isPartitionInUse\(partition\)\)\s*return null;/.test(lt)) {
+    fails.push('the local-PDF create asks the one predicate');
+  }
+  const rearmBody = /function rearmFor\([\s\S]*?\n {2}\}\n/.exec(lt);
+  if (
+    !rearmBody ||
+    !/isPartitionInUse\(\s*entry\.partition\s*,\s*\{\s*exceptWcId:\s*wcId\s*\}\s*\)/.test(rearmBody[0])
+  ) {
+    fails.push('rearmFor asks the one predicate');
+  }
 
   return fails;
 }
@@ -262,7 +340,7 @@ test('neuter: a raw display call in any main file is caught', () => {
 
 test('neuter: the install and revoke sites', () => {
   const r = real();
-  const a = withFile(r, 'register-tab-ipc.js', (s) =>
+  const a = withFile(r, 'local-pdf-tab.js', (s) =>
     s.replace(
       /if \(session\.protocol\.isProtocolHandled\('goldfinch-file'\)\) throw new Error\('already handled'\);/,
       ''
@@ -271,8 +349,8 @@ test('neuter: the install and revoke sites', () => {
   assertMutated(JSON.stringify(r.files), JSON.stringify(a.files), 'no-isProtocolHandled');
   assert.ok(failingPins(a).includes('the install checks isProtocolHandled first'));
 
-  const b = withFile(r, 'register-tab-ipc.js', (s) =>
-    s.replace(/takeHandle\(localPdf\.handle,\s*rec\.win\.id\)/, 'takeHandle(localPdf.handle, 0)')
+  const b = withFile(r, 'local-pdf-tab.js', (s) =>
+    s.replace(/takeHandle\(localPdf\.handle,\s*winId\)/, 'takeHandle(localPdf.handle, 0)')
   );
   assertMutated(JSON.stringify(r.files), JSON.stringify(b.files), 'take-window');
   assert.ok(failingPins(b).includes('the handle is taken with the sender window id'));
@@ -287,15 +365,76 @@ test('neuter: the install and revoke sites', () => {
     failingPins(c2).includes('the suspend sweep is called at did-navigate, in-page, fail-load and stop-loading')
   );
 
-  const c3 = withFile(r, 'register-tab-ipc.js', (s) => s.replace(/localPdfStore\.rearm\(/g, 'localPdfStore.noop('));
+  // The moved `rearm(` pin (FD sign-off): a store.rearm( added to register-tab-ipc.js, or to
+  // automation/nav.js, or removed from local-pdf-tab.js, is red.
+  const c3 = withFile(r, 'local-pdf-tab.js', (s) => s.replace(/localPdfStore\.rearm\(/g, 'localPdfStore.noop('));
   assertMutated(JSON.stringify(r.files), JSON.stringify(c3.files), 'no-rearm');
-  assert.ok(failingPins(c3).includes('rearm( is called only from tab-navigate'));
+  assert.ok(failingPins(c3).includes('rearm( is called only from local-pdf-tab.js'));
+  const c3b = withFile(r, 'register-tab-ipc.js', (s) => s + '\nlocalPdfStore.rearm(token, 1);\n');
+  assertMutated(JSON.stringify(r.files), JSON.stringify(c3b.files), 'rearm-in-registrar');
+  assert.ok(failingPins(c3b).includes('rearm( is called only from local-pdf-tab.js'));
   const c4 = { ...r, files: [...r.files, { rel: 'automation/nav.js', src: 'store.rearm(token, 1);' }] };
-  assert.ok(failingPins(c4).includes('rearm( is called only from tab-navigate'));
+  assert.ok(failingPins(c4).includes('rearm( is called only from local-pdf-tab.js'));
   assert.ok(failingPins(c4).includes('automation never re-arms'));
+  // The companion pin: a rearmFor( call elsewhere, or removed from a verb branch, is red.
+  const c5g = withFile(r, 'guest-wiring.js', (s) => s + '\nlocalPdfTab.rearmFor(wc, wcId, owner, 0);\n');
+  assertMutated(JSON.stringify(r.files), JSON.stringify(c5g.files), 'rearmFor-in-guest-wiring');
+  assert.ok(failingPins(c5g).includes('rearmFor( is called only from register-tab-ipc.js'));
+  const c6 = withFile(r, 'register-tab-ipc.js', (s) => s.replace(/localPdfTab\.rearmFor\(wc, wcId, owner, -1\);/, ''));
+  assertMutated(JSON.stringify(r.files), JSON.stringify(c6.files), 'rearmFor-goBack-removed');
+  assert.ok(failingPins(c6).includes('rearmFor is called exactly from the four runNavigateVerb verb branches'));
+
+  // Mission 27 F1: the partition predicate pins, each neutered
+  const pr = (rel, re, rep, pin, label) => {
+    const x = withFile(r, rel, (src) => src.replace(re, rep));
+    assertMutated(JSON.stringify(r.files), JSON.stringify(x.files), label);
+    assert.ok(failingPins(x).includes(pin), pin);
+  };
+  pr(
+    'local-pdf-tab.js',
+    /isPartitionInUse\(\s*entry\.partition\s*,\s*\{\s*exceptWcId:\s*wcId\s*\}\s*\)/,
+    'false',
+    'rearmFor asks the one predicate',
+    'no-rearm-check'
+  );
+  pr(
+    'local-pdf-tab.js',
+    /if \(isPartitionInUse\(partition\)\) return null;/,
+    '',
+    'the local-PDF create asks the one predicate',
+    'no-create-check'
+  );
+  pr(
+    'local-pdf-tab.js',
+    /makeLocalPdfHandler\(partition,\s*view\.webContents\.id\)/,
+    'makeLocalPdfHandler(partition)',
+    'tab-create builds the handler with the new view id',
+    'no-wcid'
+  );
+  pr(
+    'register-tab-ipc.js',
+    /\n {2}gate\.chrome\.handle\(\n {4}'tab-create'/,
+    "\n  function isPartitionInUse(p) { return p; }\n  gate.chrome.handle(\n    'tab-create'",
+    'no function isPartitionLive / isPartitionInUse declaration in src/main',
+    'redeclared'
+  );
+  const mm0 = r.mainSrc.replace(/\bwcId,\s*isPartitionInUse\s*\}\)/, 'wcId })');
+  assertMutated(r.mainSrc, mm0, 'handler-unwired');
+  assert.ok(failingPins({ ...r, mainSrc: mm0 }).includes('makeLocalPdfHandler passes wcId and isPartitionInUse'));
+  const mm1 = r.mainSrc.replace(
+    /isPartitionLive:\s*\(partition\)\s*=>\s*isPartitionInUse\(partition\)/,
+    'isPartitionLive: () => false'
+  );
+  assertMutated(r.mainSrc, mm1, 'retry-unwired');
+  assert.ok(failingPins({ ...r, mainSrc: mm1 }).includes('Retry (isPartitionLive) is the one predicate'));
+  const dup = {
+    ...r,
+    files: [...r.files, { rel: 'rogue2.js', src: 'if (popup.popupWcId && e.partition === partition) {}' }]
+  };
+  assert.ok(failingPins(dup).includes('partition-in-use.js is the only file that defines the partition scan'));
 
   const d = { ...r, files: [...r.files, { rel: 'rogue.js', src: "s.protocol.handle('goldfinch-file', h);" }] };
-  assert.ok(failingPins(d).includes("protocol.handle('goldfinch-file' appears only in register-tab-ipc.js"));
+  assert.ok(failingPins(d).includes("protocol.handle('goldfinch-file' appears only in local-pdf-tab.js"));
 });
 
 test('neuter: the boundary is never widened (url-safety, guardNav)', () => {

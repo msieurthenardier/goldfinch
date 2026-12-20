@@ -1,14 +1,14 @@
 # Flight: Navigation and Local-PDF Hardening
 
-**Status**: ready
+**Status**: landed
 **Mission**: [Maintenance](../../mission.md)
 
 ## Contributing to Criteria
 
-- [ ] A page's `beforeunload` guard can no longer silently trap the operator's navigation (finding #2)
-- [ ] A local-PDF token is never live while another contents shares its partition (finding #1)
-- [ ] No local-PDF token reaches the download record (finding #3)
-- [ ] `register-tab-ipc.js` no longer owns the local-PDF create branch and re-arm (finding #30)
+- [x] A page's `beforeunload` guard can no longer silently trap the operator's navigation (finding #2)
+- [x] A local-PDF token is never live while another contents shares its partition (finding #1)
+- [x] No local-PDF token reaches the download record (finding #3)
+- [x] `register-tab-ipc.js` no longer owns the local-PDF create branch and re-arm (finding #30)
 
 ---
 
@@ -27,12 +27,12 @@ Two cleanups ride in the same pass: the token never reaches a download record (#
 
 These maintenance flights skip the Pre-Flight design phase. The design calls below are settled at each leg's design review.
 
-- [ ] **`beforeunload` behaviour (leg `will-prevent-unload`):**
+- [x] **`beforeunload` behaviour (leg `will-prevent-unload`):**
   - *Operator navigation.* Chrome parity is one native Leave/Stay confirmation, parented on the tab's window. The alternative is auto-proceed for operator-initiated navigations: the probe shows `preventDefault()` on `will-prevent-unload` lets `loadURL`/`goBack`/`reload` proceed. The Architect and Security Reviewer recommend the confirmation.
   - *Background tabs.* What happens while the tab is not in front.
   - *MCP navigation.* What `navigate`/`goBack`/`reload` do: raise the operator's dialog, proceed, or refuse with a reason code.
   - *Dialog text.* Main's own fixed text only, cleaned like the reveal gate's; never page-supplied text (Chromium no longer shows custom `beforeunload` messages either).
-- [ ] **Re-arm vs popup (leg `partition-predicate`):** refuse the re-arm (Back shows the 404 with the path, as for any suspended token), or deny the popup allow path for an opener whose tab has a non-empty `localPdfSeen`, or both.
+- [x] **Re-arm vs popup (leg `partition-predicate`):** refuse the re-arm (Back shows the 404 with the path, as for any suspended token), or deny the popup allow path for an opener whose tab has a non-empty `localPdfSeen`, or both.
 
 ### Design Decisions
 
@@ -40,7 +40,7 @@ N/A. Decided at leg design review, recorded in the flight log.
 
 ### Prerequisites
 
-- [ ] Squawk 0252 (Electron 45.8.2 and its full bump re-run list) has landed, so this flight builds and measures on the shipping binary.
+- [x] Squawk 0252 (Electron 45.8.2 and its full bump re-run list) has landed, so this flight builds and measures on the shipping binary.
 
 ### Pre-Flight Checklist
 
@@ -97,11 +97,11 @@ N/A: maintenance flight (status `ready`). The open questions above are leg-desig
 
 ### Checkpoints
 
-- [ ] `will-prevent-unload` handling landed; the probe's three verbs are re-measured on the shipping Electron, with and without a guard.
-- [ ] One partition predicate; re-arm enforced; pins green and neuter-verified.
-- [ ] No token in download records; the `pdf-open-policy` pin added.
-- [ ] `local-pdf-tab.js` extracted; `register-tab-ipc.js` smaller; all invariant scans green.
-- [ ] `local-pdf` and `web-compat-pdf` behavior specs pass. Squawk 0247's history-skip step is optional in the same run.
+- [x] `will-prevent-unload` handling landed; the probe's three verbs are re-measured on the shipping Electron, with and without a guard.
+- [x] One partition predicate; re-arm enforced; pins green and neuter-verified.
+- [x] No token in download records; the `pdf-open-policy` pin added.
+- [x] `local-pdf-tab.js` extracted; `register-tab-ipc.js` smaller; all invariant scans green.
+- [x] `local-pdf` and `web-compat-pdf` behavior specs pass. Squawk 0247's history-skip step is optional in the same run.
 
 ### Adaptation Criteria
 
@@ -119,21 +119,21 @@ N/A: maintenance flight (status `ready`). The open questions above are leg-desig
 
 > **Note:** These are tentative suggestions, not commitments. Legs are planned and created one at a time as the flight progresses. This list will evolve based on discoveries during implementation.
 
-- [ ] `will-prevent-unload`: re-measure on the shipping Electron; guest handling per the design call; pins; CLAUDE.md sentence; bump re-measure line.
-- [ ] `partition-predicate`: one predicate; re-arm enforcement or popup denial; pins beside the `rearm(` scan.
-- [ ] `download-record-token`: no token in the record; `pdf-open-policy` `goldfinch-file:` pin.
-- [ ] `local-pdf-tab-extraction`: move the create branch and re-arm into `local-pdf-tab.js`; update the pin's file set.
-- [ ] `hat-and-alignment` *(optional)*: the Leave/Stay dialog by eye, plus the `local-pdf` / `web-compat-pdf` runs.
+- [x] `will-prevent-unload`: re-measure on the shipping Electron; guest handling per the design call; pins; CLAUDE.md sentence; bump re-measure line.
+- [x] `partition-predicate`: one predicate; re-arm enforcement or popup denial; pins beside the `rearm(` scan.
+- [x] `download-record-token`: no token in the record; `pdf-open-policy` `goldfinch-file:` pin.
+- [x] `local-pdf-tab-extraction`: move the create branch and re-arm into `local-pdf-tab.js`; update the pin's file set.
+- [x] `hat-and-alignment` *(optional)*: not created as a leg. The FD ran the `beforeunload-navigation`, `local-pdf` and `web-compat-pdf` behavior specs at flight end (see the flight log). The by-eye items are listed for the operator's HAT.
 
 ---
 
 ## Post-Flight
 
 ### Completion Checklist
-- [ ] All legs completed
+- [x] All legs completed
 - [ ] Code merged
-- [ ] Tests passing
-- [ ] Documentation updated: CLAUDE.md (or Flight 2's `docs/local-pdf.md`) and the Electron-bump re-measure list
+- [x] Tests passing
+- [x] Documentation updated: CLAUDE.md (or Flight 2's `docs/local-pdf.md`) and the Electron-bump re-measure list
 
 ### Verification
 - On a page with a `beforeunload` guard (armed after a click), the operator's Back, Reload and address-bar navigation either proceed or raise one visible confirmation. Automation navigation behaves as ruled. Neither cancels silently.

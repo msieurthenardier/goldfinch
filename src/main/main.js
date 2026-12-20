@@ -119,7 +119,9 @@ const { createFindOverlayManager } = require('./find-overlay-manager');
 const { createTearoffOverlayManager } = require('./tearoff-overlay-manager');
 const { createWindowFactory } = require('./window-factory');
 const { createGuestWiring } = require('./guest-wiring');
+const { createUnloadGuard } = require('./unload-guard');
 const { createPopupRegistry } = require('./popup-registry');
+const { createPartitionInUse } = require('./partition-in-use');
 const { createDownloadMarkers } = require('./download-markers');
 const { createHtmlFullscreen } = require('./html-fullscreen');
 const { createAuthChallenges } = require('./auth-challenges');
@@ -615,22 +617,6 @@ function popupTabRows() {
   return rows;
 }
 
-// Does a partition still have a live tab or popup? (leg `downloads`: a Burner download is retryable only
-// while its session exists — `session.fromPartition` on a burner with nothing open would resolve a fresh
-// empty session.) Derived at call time from the registry's tab views and the popup registry's
-// eagerly-captured partitions.
-function isPartitionLive(partition) {
-  for (const rec of registry.records()) {
-    for (const entry of rec.tabViews.values()) {
-      if (entry && entry.partition === partition) return true;
-    }
-    for (const entry of popupRegistry.listForRecord(rec)) {
-      if (entry.partition === partition) return true;
-    }
-  }
-  return false;
-}
-
 // F7 DD1's seam: the REGISTRY is the ownership authority for the all-windows tab
 // census. `ownsTab` is the record's own tabViews membership — the renderer is
 // authoritative only for url/title/jarId and NEVER learns windowId.
@@ -787,7 +773,14 @@ const mediaProxyTokens = createMediaProxyTokens();
 // Mission 26 Flight 2 (leg `local-pdf-open`): per-window handles from the OS intake, per-tab tokens minted at
 // create. Built once and handed to the intake, the create, the guest wiring and the window factory.
 const localPdfStore = createLocalPdfStore();
-const makeLocalPdfHandler = (partition) => createLocalPdfHandler({ fs, store: localPdfStore, partition });
+// Mission 27 F1 (leg `partition-predicate`): the ONE partition-in-use predicate (create, re-arm, serve, Retry).
+// `popupRegistry` is declared further down, so it is read through a closure (called only after boot: TDZ-safe).
+const isPartitionInUse = createPartitionInUse({
+  registry,
+  popupRegistry: { listForRecord: (record) => popupRegistry.listForRecord(record) }
+});
+const makeLocalPdfHandler = (partition, wcId) =>
+  createLocalPdfHandler({ fs, store: localPdfStore, partition, wcId, isPartitionInUse });
 // The launch-file filters, bound to this platform, `path` and `fs` (the module itself stays injected).
 const launchFiles = {
   extract: (argv) => launchFilesModule.extractLaunchFiles(argv, { platform: process.platform, path }),
@@ -839,6 +832,49 @@ const revealGate = createRevealGate({
   },
   trace: process.env.GOLDFINCH_REVEAL_GATE_TRACE === '1' ? (line) => console.log(line) : () => {}
 });
+
+// Mission 27 Flight 1 (leg `will-prevent-unload`): the unload guard. Async Leave/Stay confirmation for the
+// operator's navigation verbs over a page's `beforeunload` guard; automation proceeds. Same `watch` shape as
+// the reveal gate's. `GOLDFINCH_UNLOAD_TRACE=1` prints one decision line (never a URL, host or title).
+const unloadGuard = createUnloadGuard({
+  showConfirm: (win, options, signal) => dialog.showMessageBox(win, { ...options, signal }),
+  watch: (sender, win, onGone) => {
+    sender.once('did-navigate', onGone);
+    sender.once('destroyed', onGone);
+    win.once('close', onGone);
+    return () => {
+      for (const [emitter, event] of [
+        [sender, 'did-navigate'],
+        [sender, 'destroyed'],
+        [win, 'close']
+      ]) {
+        try {
+          emitter.removeListener(event, onGone);
+        } catch {
+          // a disposed emitter has nothing left to remove
+        }
+      }
+    };
+  },
+  now: () => Date.now(),
+  setTimeout,
+  clearTimeout,
+  logger: console,
+  trace: process.env.GOLDFINCH_UNLOAD_TRACE === '1' ? (line) => console.log(line) : () => {}
+});
+// The one `tabInactive` handed everywhere the reveal gate's was: each is its own `try`, reveal gate first.
+const composedTabInactive = (wcId) => {
+  try {
+    revealGate.tabInactive(wcId);
+  } catch {
+    // ignore
+  }
+  try {
+    unloadGuard.tabInactive(wcId);
+  } catch {
+    // ignore
+  }
+};
 
 // Vault wiring (Mission 24 F3 leg 2): the lazy store + lock fan-out, import/restore delegates, autolock holds,
 // compromise/sever state and the lazy vault-human / browser-import constructors live in vault/vault-wiring.js.
@@ -940,6 +976,9 @@ async function startMcpServerInstance() {
         // Leg `automation-input` (DD4): the shared injected-input counts. MUST be present at BOTH production
         // createEngine sites (grep-pinned): an omitted store silently injects unbracketed.
         injectedInput,
+        // Mission 27 Flight 1: automation navigation proceeds past a `beforeunload` guard. MUST be present at
+        // BOTH production createEngine sites (grep-pinned).
+        noteAutomationVerb: (wcId) => unloadGuard.noteAutomationVerb(wcId),
         // Mission 26 Flight 1 (DD16): navigate / goBack / goForward / reload mark the tab as operator-navigated
         // for the download policy. MUST be present at BOTH production createEngine sites (grep-pinned).
         markOperatorNavigation: (wcId) => downloadMarkers.markOperatorNavigation(wcId),
@@ -1174,7 +1213,7 @@ const htmlFullscreen = createHtmlFullscreen({
   // Sortie 06 Leg 1 (AC13): lazy getter (the memoized reference - never force-constructs
   // vault-human); entering fullscreen drops the tab's captures + closes its corner prompt.
   vaultHuman: () => peekVaultHuman(),
-  revealTabInactive: (wcId) => revealGate.tabInactive(wcId),
+  revealTabInactive: composedTabInactive,
   logger: console
 });
 
@@ -1377,6 +1416,7 @@ const { wireGuestContents, wireTabViewEvents } = createGuestWiring({
   mediaProxyTokens,
   // Mission 26 Flight 2 (leg `local-pdf-open`): the local-PDF token store (navigate-away suspend, re-arm on the chrome's history verb, destroy hook).
   localPdfStore,
+  unloadGuard,
   // Mission 23 Flight 2 (leg `admin-reach`): the reveal gate's per-document state (commit + destroy hooks).
   documentMarks,
   // Mission 20 Flight 1 (DD1/AC7): the ONE two-axis visibility helper, owned by
@@ -1430,7 +1470,7 @@ const { wireDownloadHandler, noteSessionPartition } = registerDownloadIpc({
   sessionFromPartition: (partition) => session.fromPartition(partition),
   getJars: () => jars.list(),
   partitionFromStoragePath,
-  isPartitionLive: (partition) => isPartitionLive(partition),
+  isPartitionLive: (partition) => isPartitionInUse(partition),
   revealGate,
   isWebGuestWcId,
   downloadMarkers,
@@ -1635,7 +1675,9 @@ registerTabIpc({
   noteSessionPartition,
   downloadMarkers,
   localPdfStore,
+  unloadGuard,
   makeLocalPdfHandler,
+  isPartitionInUse,
   schedule: setTimeout,
   cancelScheduled: clearTimeout,
   scheduleSnapshot: scheduleSessionSnapshot,
@@ -1649,7 +1691,7 @@ registerTabIpc({
   // vault-untouched session must never do.
   vaultHuman: () => peekVaultHuman(),
   // Fix 1 of leg `hat-and-alignment`: the reveal gate hears of every tab that stops being in front.
-  revealTabInactive: (wcId) => revealGate.tabInactive(wcId),
+  revealTabInactive: composedTabInactive,
   logger: console
 });
 
@@ -2379,6 +2421,7 @@ registerAppLifecycle({
   markScripted: (wc) => documentMarks.markScripted(wc.id),
   injectedInput,
   markOperatorNavigation: (wcId) => downloadMarkers.markOperatorNavigation(wcId),
+  noteAutomationVerb: (wcId) => unloadGuard.noteAutomationVerb(wcId),
   startVaultPowerLock: () => vaultPowerLock.register(),
   startUpdateCheck: () => updateChecker.start(settings.get('updateCheckEnabled') === true),
   stopUpdateCheck: () => updateChecker.stop(),

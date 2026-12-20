@@ -575,3 +575,32 @@ test('partition round-trips through the store; a pre-field record and a malforme
     removeTempDir(dir);
   }
 });
+
+test('load rewrites a stored goldfinch-file url to the fixed string and persists it once (TR5)', () => {
+  const dir = makeTempDir();
+  appDb.open(dir);
+  try {
+    const token = 'cd'.repeat(24);
+    let store = freshStore();
+    store.load(dir);
+    store.append(rec(1));
+    store.append(rec(2, { url: `goldfinch-file://${token}/a.pdf` }));
+    // Put the token back on disk the way an older build wrote it.
+    const row = JSON.parse(/** @type {string} */ (readRow(dir)));
+    row.records[1].url = `goldfinch-file://${token}/a.pdf`;
+    const dbh = new DatabaseSync(path.join(dir, 'app.db'));
+    dbh.prepare('UPDATE documents SET payload = ?1 WHERE store = ?2').run(JSON.stringify(row), 'downloads');
+    dbh.close();
+    assert.match(/** @type {string} */ (readRow(dir)), new RegExp(token));
+
+    store = freshStore();
+    store.load(dir);
+    const all = store.list();
+    assert.equal(all[0].url, 'https://example.com/file-1');
+    assert.equal(all[1].url, 'goldfinch-file:');
+    assert.doesNotMatch(/** @type {string} */ (readRow(dir)), new RegExp(token));
+  } finally {
+    appDb.close();
+    removeTempDir(dir);
+  }
+});

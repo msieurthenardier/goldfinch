@@ -4,6 +4,7 @@ const { isDownloadableMediaUrl } = require('./media-list');
 const { RETRY_REASONS, planRetry, projectRow, retryReasonText } = require('./download-retry');
 const { dedupedName } = require('./download-path');
 const { decideDownload } = require('./pdf-open-policy');
+const { recordUrlFor } = require('./downloads-payload');
 
 const DOWNLOADS_ACTIONS = new Set(['pause', 'resume', 'cancel', 'remove', 'retry', 'open', 'show']);
 const INDICATOR_RECENT_CAP = 25;
@@ -406,13 +407,19 @@ function registerDownloadIpc({
         meta && meta.saveDir ? uniquePath(meta.saveDir, suggested) : uniquePath(getDownloadsPath(), suggested)
       );
 
+      // A `goldfinch-file:` address carries a live token: records and broadcasts get the fixed string.
+      const recordUrl = recordUrlFor(url);
       const manager = getDownloadsManager();
-      const record = buildRegisterRecord(item, { url, startTime: now(), partition: partitionOfSession(sess) });
+      const record = buildRegisterRecord(item, {
+        url: recordUrl,
+        startTime: now(),
+        partition: partitionOfSession(sess)
+      });
       const id = manager ? manager.register(record) : -1;
       if (id !== -1) liveDownloadItems.set(id, item);
 
       item.on('updated', (_e, state) => {
-        const payload = buildProgressPayload(item, { id, url, state });
+        const payload = buildProgressPayload(item, { id, url: recordUrl, state });
         const current = getDownloadsManager();
         current?.update(id, {
           state: payload.state,
@@ -424,7 +431,7 @@ function registerDownloadIpc({
       });
 
       item.once('done', (_e, state) => {
-        const payload = buildDonePayload(item, { id, url, state });
+        const payload = buildDonePayload(item, { id, url: recordUrl, state });
         getDownloadsManager()?.finalize(id, { state, savePath: payload.savePath, endTime: now() });
         liveDownloadItems.delete(id);
         broadcast('download-done', payload);
@@ -452,7 +459,7 @@ function registerDownloadIpc({
         if (action !== 'cancel') {
           const progress = buildProgressPayload(item, {
             id,
-            url: item.getURL(),
+            url: recordUrlFor(item.getURL()),
             state: item.getState?.() || 'progressing'
           });
           manager.update(id, {
