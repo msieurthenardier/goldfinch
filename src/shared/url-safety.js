@@ -120,3 +120,14 @@ export function isInternalPageUrl(url) {
     (parsed.pathname === '/' || parsed.pathname === '')
   );
 }
+
+/**
+ * Defence in depth for favicon sinks: main delivers favicons as `data:` image
+ * URLs only (chrome-fetch invariant), so a chrome `img.src` assignment accepts
+ * nothing else. Same prefix rule as bookmarks-bar.js (case-sensitive).
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isDataImageUrl(value) {
+  return typeof value === 'string' && value.startsWith('data:image');
+}

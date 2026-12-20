@@ -5,6 +5,9 @@
 // BOTH `privacy-cookies` and `privacy-clear-cookies` call these, so the count, the list
 // and the clear cannot disagree about what "this site's cookie" means.
 
+/** Most cookies `privacy-cookies` sends the chrome; the panel renders fewer (COOKIE_LIST_RENDER_CAP). */
+const SITE_COOKIE_LIST_CAP = 300;
+
 /**
  * The page's site (registrable domain) for an http(s) URL; '' for anything else
  * (other schemes, unparsable, empty, non-string).
@@ -37,4 +40,4 @@ function isSiteCookie(cookie, site, { registrableDomain }) {
   return registrableDomain(cookie.domain.replace(/^\./, '')) === site;
 }
 
-module.exports = { siteOf, isSiteCookie };
+module.exports = { siteOf, isSiteCookie, SITE_COOKIE_LIST_CAP };

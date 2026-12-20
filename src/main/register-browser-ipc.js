@@ -6,7 +6,7 @@ const { sanitizeFpCounts } = require('../shared/privacy-fp');
 const { committedOriginOf } = require('./vault/committed-origin');
 const { destinationDisplay } = require('../shared/vault-destination');
 const { validateMediaList } = require('./media-list');
-const { siteOf, isSiteCookie } = require('./site-cookies');
+const { siteOf, isSiteCookie, SITE_COOKIE_LIST_CAP } = require('./site-cookies');
 // Generate-in-picker gesture payload validation (Mission 21, Flight 4, Leg 3 —
 // generate-in-picker, DD5/AC8). Real ES module, loaded via Node's synchronous
 // require(esm) — the settings-store.js / search-engines.js precedent.
@@ -855,7 +855,7 @@ function registerBrowserIpc({
         .sort((a, b) =>
           a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0
         );
-      return { site, count: mine.length, list: list.slice(0, 300) };
+      return { site, count: mine.length, list: list.slice(0, SITE_COOKIE_LIST_CAP) };
     },
     { value: EMPTY_COOKIES_REFUSAL }
   );

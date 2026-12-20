@@ -292,6 +292,27 @@ test('cross-window adopt and moved-away reuse the strip authority without create
   assert.equal(h.calls.filter(([name]) => name === 'tabClose').length, closesBefore);
 });
 
+// Squawk 0266: the adopt path assigns only a data:image favicon to the strip <img>.
+test('adopt assigns a data:image favicon and refuses any other value', async () => {
+  const h = createHarness();
+  const controller = await loadController(h);
+  controller.createTab('https://first.test/');
+  await settle();
+  const cases = [
+    [801, 'data:image/png;base64,AAAA', true],
+    [802, 'https://evil.example/x.png', false],
+    [803, 'javascript:alert(1)', false],
+    [804, 'data:text/html,<b>x</b>', false]
+  ];
+  for (const [wcId, favicon, ok] of cases) {
+    h.callbacks.adopt({ wcId, url: 'https://a.example/', title: 'A', favicon, container: h.jar });
+    const tab = controller.findTabByWcId(wcId);
+    const img = tab.btn.querySelector('.tab-fav');
+    assert.equal(tab.favicon === favicon, ok, favicon);
+    assert.equal(img.src === favicon, ok, favicon);
+  }
+});
+
 // Squawk 0177: closing the ACTIVE tab (non-pointer) activates a neighbour, not the strip's last tab.
 async function neighbourHarness() {
   const h = createHarness();

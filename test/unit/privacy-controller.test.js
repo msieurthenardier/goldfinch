@@ -402,6 +402,29 @@ test('Cookies card: plural, zero disables the clear button, no site hides it and
   assert.equal((rows.innerHTML.match(/class="ps-item"/g) || []).length, 50);
 });
 
+test('pBigStat: a markup-bearing num renders as escaped text; a plain number is unchanged (squawk 0265)', async () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  const escapeHtml = (v) =>
+    String(v).replace(
+      /[&<>"']/g,
+      (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]
+    );
+  const tpHtml = async (count) => {
+    const h = harness();
+    const { sec } = await renderCookies(h, fullCookies, (hh) => {
+      hh.deps.escapeHtml = escapeHtml;
+      hh.tabA.privacy = { ...hh.tabA.privacy, net: { ...fullNet, thirdPartyCount: count } };
+    });
+    assert.ok(sec, 'panel rendered');
+    return h.els.privacyBody.children.find((c) => c.innerHTML.includes('ps-title">Third-party domains<')).innerHTML;
+  };
+  const bad = await tpHtml(evil);
+  assert.doesNotMatch(bad, /<img/);
+  assert.match(bad, /ps-big hot">&lt;img src=x onerror=alert\(1\)&gt;</);
+  assert.match(await tpHtml(7), /ps-big hot">7</);
+  assert.match(await tpHtml(0), /ps-big ">0</);
+});
+
 test('Cookies card: page-supplied names and domains are escaped (real escapeHtml)', async () => {
   const h = harness();
   const evil = '<img src=x onerror=alert(1)>';

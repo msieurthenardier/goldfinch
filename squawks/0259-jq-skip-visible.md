@@ -1,10 +1,10 @@
 # Squawk 0259: Make the `jq`-missing skip reason visible in the test summary
 
-**Status**: escalated
+**Status**: completed
 **Type**: servicing
 **Severity**: routine
 **Reported**: 2026-12-19
-**Completed**: —
+**Completed**: 2026-12-20 (closed as won't-fix, no change)
 
 ## Report
 On a host without `jq`, one release-workflow test is skipped. The reason appears only in raw TAP; the summary shows a bare "skipped 1", which reads like a silent gap. This was carried through the sortie 10, 11 and 12 debriefs. Source: maintenance report 2026-12-19, finding #25.
@@ -30,10 +30,10 @@ Each changes the `test` script, so this is an operator decision. The options are
 The Developer's edits were reverted. No partial change remains.
 
 ## Corrective Action
-*(not completed: escalated, see above)*
+None: **closed as won't-fix** by operator ruling, 2026-12-20. The skip already carries its reason (`jq not installed`) on its own TAP line, and putting it in the run summary would need a change to the `test` script or a custom reporter, which is not worth it for one conditional skip. On a host without `jq`, `npm test 2>&1 | grep SKIP` shows the reason.
 
 ## Verification
-`npm test` on a host without `jq` (e.g. `PATH` without it) prints the skip reason in the final summary lines; with `jq` present the test runs and passes.
+Not applicable: closed as won't-fix with no change. As originally planned, this section asked for the skip reason to be printed in the final summary of `npm test`. That plan was dropped, and the Escalation section above gives the reason.
 
 ## Sign-Off
-*(written at completion)*
+No code change, so there is nothing to review. Closed by operator ruling (won't-fix), 2026-12-20, and recorded by the Flight Director.
