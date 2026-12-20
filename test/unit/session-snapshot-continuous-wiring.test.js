@@ -14,7 +14,7 @@
 // on-disk snapshot just quietly stops tracking that one kind of topology change), so each
 // site gets its own discriminating mutation rather than one aggregate count.
 //
-// REGEX-TARGET MUTATION PINS (CLAUDE.md, "Regex-target mutation pins", Flight 5 M17): the
+// REGEX-TARGET MUTATION PINS (docs/architecture.md, "Regex-target mutation pins", Flight 5 M17): the
 // seven `.replace()` targets below that remove an ADDED `scheduleSnapshot?.()` arm site
 // (tab-create / tab-close / tab-hide / tab-set-active / moveTabIntoWindow / did-navigate /
 // did-navigate-in-page) are wrap-insensitive regexes, not exact multi-line string literals

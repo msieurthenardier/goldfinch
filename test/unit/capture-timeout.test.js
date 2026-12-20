@@ -5,7 +5,7 @@
 // Electron-free: capture-timeout.js requires nothing at all, so these run under plain
 // `node --test` with no Electron stub. The only ambient dependency is the global
 // setTimeout/clearTimeout pair — intercepted per-test with MockTimers (t.mock.timers),
-// NEVER file-global (CLAUDE.md's recipe; exemplar test/unit/automation-find.test.js).
+// NEVER file-global (docs/architecture.md's recipe; exemplar test/unit/automation-find.test.js).
 // Drain with a real setImmediate around single-step ticks; never one big tick.
 
 const { test } = require('node:test');

@@ -31,7 +31,7 @@ const PRELOAD = path.join(REPO_ROOT, 'src', 'preload', 'webview-preload.js');
 const SRC_DIR = path.join(REPO_ROOT, 'src');
 
 // The removal loop: `for (const name of ['setAppBadge', 'clearAppBadge']) { … delete
-// Navigator.prototype[name] … }` — wrap-insensitive (CLAUDE.md's regex-target pin
+// Navigator.prototype[name] … }` — wrap-insensitive (docs/architecture.md's regex-target pin
 // convention), order of the two names fixed.
 const REMOVAL_RE =
   /for\s*\(\s*const\s+name\s+of\s*\[\s*'setAppBadge'\s*,\s*'clearAppBadge'\s*\]\s*\)\s*\{[\s\S]{0,200}?delete\s+Navigator\.prototype\[name\]/;

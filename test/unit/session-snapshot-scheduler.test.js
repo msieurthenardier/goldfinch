@@ -8,7 +8,7 @@
 //   - createDedupedSnapshotWriter: the process-local dedupe cache.
 //   - isRestorePending is covered in its own file (session-restore-gate.test.js).
 //
-// MockTimers recipe (CLAUDE.md): enabled PER TEST (never file-global), drained with a
+// MockTimers recipe (docs/architecture.md): enabled PER TEST (never file-global), drained with a
 // real setImmediate around single-step ticks — see test/unit/automation-find.test.js.
 
 const { test } = require('node:test');

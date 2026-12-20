@@ -6,7 +6,7 @@
 // — register the SAME tab-boundary capturing keydown listener, via CAPTURED
 // natives (addEventListener, Event.prototype.preventDefault), and require
 // the shared src/shared/tab-boundary module. This is a grep-AC style pin
-// (CLAUDE.md's "Grep-AC convention") over the two source files, not a
+// (docs/architecture.md's "Grep-AC convention") over the two source files, not a
 // behavior test — the behavior itself is exercised live via the behavior
 // spec and via tab-boundary.test.js's pure logic.
 //

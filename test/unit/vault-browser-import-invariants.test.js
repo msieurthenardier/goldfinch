@@ -1,6 +1,6 @@
 'use strict';
 
-// Grep-AC suite (M19 F1 Leg 2 / CLAUDE.md's "Grep-AC convention") for structural
+// Grep-AC suite (M19 F1 Leg 2 / docs/architecture.md's "Grep-AC convention") for structural
 // invariants this leg's acceptance criteria name literally, codified as a permanent
 // regression net rather than a one-off manual check. Each test source-scans the
 // relevant file(s) — no boot, no DOM.
@@ -264,7 +264,7 @@ test('HAT enhancement 1: the completion modal wraps the delete-the-export-file r
   assert.ok(roleIdx !== -1, 'role="note" is set on the info panel (never "alert")');
   assert.equal(body.includes("setAttribute('role', 'alert')"), false, 'never role="alert" for this advisory panel');
 
-  // Wrap-insensitive (Prettier may re-wrap the call across lines) — CLAUDE.md's
+  // Wrap-insensitive (Prettier may re-wrap the call across lines) — docs/architecture.md's
   // "Regex-target mutation pins" convention: `\s+` between tokens, no exact-literal anchor.
   const reminderRe =
     /infoPanel\.appendChild\(\s*el\(\s*'p',\s*'vault-lede',\s*'Delete the exported CSV file now — it contains your passwords in plain text\.'\s*\)\s*\)/;
