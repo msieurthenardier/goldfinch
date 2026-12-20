@@ -751,75 +751,26 @@ natively awaited.
 The admin tier reaches `goldfinch://` pages and can call the pages' bridge (`window.goldfinchInternal.*`)
 from `evaluate` / `injectScript`. Since Mission 23 Flight 2 (leg `admin-reach`, flight DD2) the bridge
 methods that **return a secret, mint a key, let the caller pick where an encrypted bundle is written or open a downloaded file**
-take a **native confirmation** while the threat exists. The dialog is a real OS message box parented on the
-page's window, **Cancel first and default**, naming the action and the item, and saying that an automation
-connection has been active recently and will be able to read what is shown. No automation tier can see it or answer it
-(it is not a webContents), so a script that calls the method just waits.
+take a **native confirmation** while the threat exists. The mechanics (when it applies, the dialog, grants,
+refusal shapes, stranding rules, trace) are in `docs/reveal-gate.md`; this section lists what each bridge
+method is called and what stays outside the gate.
 
-- **Gated (and only these)**: `vaultReveal` (`internal-vault-reveal`), `vaultTotpCode`
+- **Gated (and only these)**, by bridge method: `vaultReveal` (`internal-vault-reveal`), `vaultTotpCode`
   (`internal-vault-totp-code`), `jarsCookiesValue` (`internal-jars-cookies-value`), `vaultExport` /
   `vaultExportProfile` (`internal-vault-export`, `-export-profile`), `automationJarKeyMint` and
   `automationAdminKeyMint` (`automation:jar-key-mint`, `automation:admin-key-mint`), and **opening a
   downloaded file** (Mission 24 F2, operator ruling 2026-11-18: opening a program runs it) - the downloads
-  popup's `open-downloaded-file` and the downloads page's `open` action. The dialog reads `Open the
-  downloaded file "<name>"?` with an **Open** button; every open asks (no grant); a refusal is
-  `{ ok: false, refused: 'not-confirmed' }` and the downloads page shows `Not opened.`. With no automation
-  around, an open is unchanged (the operating system's own confirmation is the only one).
-- **When it applies** - either condition: (a) an **admin-identity session made a request within the last
-  ten minutes** (`ADMIN_ACTIVE_WINDOW_MS`; the stamp is written when the request passes the identity check,
-  before its body is read, so an admin call always finds the gate on for itself; a request refused 401
-  never stamps; a client that vanished without closing stops causing confirmations ten minutes after its
-  last request), or (b) script was **evaluated in the calling document** by automation
-  since it loaded (the scripted mark - a script can set a timer and outlive its session, including one the
-  idle sweep closes). The mark is dropped on a main-frame commit that is not in-page (a reload included) and
-  when the contents is destroyed. Injected clicks and keys set no mark; a reveal they drive while the session
-  is attached is caught by (a). **When neither holds, nothing changes**: no dialog in everyday use. The
-  window is sound because every admin action that could lead to a secret is itself a request, and script
-  a long request started is covered by (b) independently of (a). **The indicator may show the admin tier
-  while the gate is off**: an admin session that is attached but silent past the window is still listed as
-  a session (it is one); the gate reopens the instant it makes a request.
-- **Residual (stated, not fixed)**: a value the operator reveals while no automation is active stays in
-  the page until hidden; automation that attaches or wakes later can read what is still shown. The gate
-  governs who can *cause* a reveal, not what is already on screen.
-- **What a refusal looks like** (a spec contract): reveal `{ refused: 'not-confirmed' }`; code read
-  `{ code: null, refused: 'not-confirmed' }`; cookie value `{ ok: false, error: 'jars: cookies-value - not-confirmed' }`;
-  export `{ ok: false, canceled: true, refused: 'not-confirmed' }`; mint `{ key: null, refused: 'not-confirmed' }`
-  (nothing is written, no `settings-changed` is broadcast). The same reply comes for 'denied', 'timeout'
-  (60 s unanswered), 'busy' (one dialog per window - a second request is refused at once, never queued),
-  'gone' (the page navigated, the contents was destroyed or the window closed while it was up) and a sender
-  that is not the page's main frame.
-- **When a confirmation is refused or cancelled without the operator answering** (so a window is never
-  stranded behind a dialog the desktop did not keep modal): a request from a tab that is **not its window's
-  active tab** is refused at once as `gone`, no dialog (`evaluate` does not activate a tab - call
-  `activateTab` on the target first); a pending confirmation is cancelled as `gone` when its tab stops
-  being in front (switch, hide, close, move); and a real mouse press or key down on the window (chrome or any
-  tab) cancels it after a 400 ms grace period. Automation's own injected input does not count, so
-  injected input cannot dismiss a dialog; switching or closing the tab (by anyone, automation's `activateTab` /
-  `closeTab` included) does cancel it, and a cancel is always a refusal, never a confirmation, and stores no grant. The trace stays `decision=gone`; the vault page's per-item reads
-  answer such a cancel with `busy: true` so the page retries.
-- **One grant, scoped to an item**: once a reveal or code read of item X is confirmed, later reveals and
-  code reads of X from the same document (until its next main-frame navigation) are answered without a
-  dialog - the page asks per field and the code widget polls. Nothing else is remembered: not another item,
-  not a cookie, not an export, not a mint.
-- **A confirmed value is readable by the attached automation.** The dialog says so; that is the operator's
-  informed choice. A reveal returns the whole item, every secret field at once.
-- **Not gated, by design**: turning automation off and revoking a key (the operator's kill switch); the vault
-  list, item save and copy (these drop that item's grants and note its title for the next dialog), access-key list, the chrome's cookie list and every chrome-class channel (none
-  returns a secret); the vault fill channels (refused by Flight 1's picker context). **`internal-settings-get`
-  still returns the automation key hashes to internal pages** - hashes of 256-bit keys, documented, not
-  gated. An admin script can also still change `vaultAutoLockMinutes` and `automationPort` (neither yields a
-  secret; both are visible in settings). **An admin script in the Settings page can press the update
+  popup's `open-downloaded-file` and the downloads page's `open` action; every open asks (no grant); a refusal is
+  `{ ok: false, refused: 'not-confirmed' }` and the downloads page shows `Not opened.`.
+- **Not gated, by design, and specific to the tiers**: **An admin script in the Settings page can press the update
   download** (`updateDownload`, `internal-update-download`): it starts one ordinary download of a fixed,
   app-built installer address into the downloads folder. No secret, key or caller-chosen address or path is
   involved, so there is no reveal-gate call (`docs/updates.md`). **It can also press Check now**
   (`updateCheckNow`, `internal-update-check-now`): at most one request per 30 seconds, revealing nothing
-  `update:get-state` does not.
+  `update:get-state` does not. The remaining not-gated list is in `docs/reveal-gate.md`.
 - **A key holder can read back a password from a page it filled** (Mission 23 finding 17c): `vaultFill` is
   login-only and never returns a password, but a key holder that fills a login form can `readDom` / `evaluate`
   that page's own field. That is the fill feature working as designed, not an internal-bridge reach.
-- Trace: `GOLDFINCH_REVEAL_GATE_TRACE=1` prints one line per decision other than not-applicable
-  (`[reveal-gate] channel=<c> decision=<d> reason=<admin-attached|touched>`), never a name, id or path.
-  `docs/dev-testing.md` -> *Reveal gate*.
 
 ### DevTools tools (2)
 

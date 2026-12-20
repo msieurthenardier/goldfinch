@@ -81,3 +81,18 @@ test('a throwing registry or popup read answers true', () => {
   assert.equal(p('burner:1'), true);
   assert.equal(p(''), false, 'validation precedes the scan');
 });
+
+test('popup case through the REAL popup registry (squawk 0276)', () => {
+  const { createPopupRegistry } = require('../../src/main/popup-registry');
+  const record = { tabViews: new Map() };
+  const popupRegistry = createPopupRegistry({ logger: { error() {}, warn() {} } });
+  popupRegistry.register(77, { openerWcId: 5, openerRecord: record, partition: 'burner:7', win: {} });
+  // Same wiring shape as main.js: the registry is reached through a listForRecord closure.
+  const fn = createPartitionInUse({
+    registry: { records: () => [record] },
+    popupRegistry: { listForRecord: (r) => popupRegistry.listForRecord(r) }
+  });
+  assert.equal(fn('burner:7'), true, 'popup partition in use');
+  assert.equal(fn('burner:8'), false);
+  assert.equal(fn('burner:7', { exceptWcId: 77 }), false, 'the popup itself is skipped');
+});

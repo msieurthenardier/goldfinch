@@ -749,22 +749,15 @@ item's editor opens). The internal-origin check keeps web pages out of those cha
 nothing about script an **admin automation key** evaluated inside the vault page. Since Mission 23
 Flight 2 (leg `admin-reach`) these channels — and vault export (`internal-vault-export`,
 `-export-profile`: the caller picks where an encrypted bundle is written) — take a **native
-confirmation** whenever (a) an admin automation session made a request in the last ten minutes or (b) automation has evaluated
-script in that document since it loaded (a script can outlive its session). The dialog is parented
-on the vault page's window, Cancel is the first and default button, it names the action and the item
-(the title from the non-secret metadata projection, cleaned and capped — never a secret), and it
-says an automation connection has been active recently and will be able to read what is shown. When neither
-condition holds there is no dialog and nothing changes.
+confirmation** while the gate applies; when it applies, what the dialog says and how it ends are in
+`docs/reveal-gate.md`. The dialog names the vault item by the title from the non-secret metadata
+projection. When the gate does not apply there is no dialog and nothing changes.
 
-- **Per item, per document.** One confirmation covers that item's later reveals and code reads from
-  the same document (the page asks per field; the code widget polls) and nothing else; it ends at
-  the document's next main-frame navigation or when its contents is destroyed. With an admin
+- **Per item, per document.** The grant is described in `docs/reveal-gate.md`. With an admin
   attached, opening the editor of an item that has a one-time code raises the dialog.
-- **A confirmation is cancelled, not left up, when the operator moves on** (leg `hat-and-alignment` fix 1): only
-  the window's active tab is ever asked; switching away from, hiding, closing or moving the tab cancels its
-  pending dialog; and a real click or key press in the window cancels it after 400 ms (injected automation input
-  does not). The read then answers `{ refused: 'not-confirmed', busy: true }` and the editor's code widget
-  retries instead of latching "not shown" (the line reads "Not confirmed - try again.").
+- **A confirmation is cancelled, not left up, when the operator moves on** (leg `hat-and-alignment` fix 1; rules in
+  `docs/reveal-gate.md`). On the vault page the read then answers `{ refused: 'not-confirmed', busy: true }` and
+  the editor's code widget retries instead of latching "not shown" (the line reads "Not confirmed - try again.").
 - **A confirmed value is readable by the attached automation** — the dialog says so; it is the
   operator's informed choice. The vault's own lock still wins: a confirmation given after the vault
   locked reveals nothing (`{ locked: true }`), and a locked vault answers before any dialog. A
