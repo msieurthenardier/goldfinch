@@ -1,6 +1,6 @@
 # Mission: Maintenance
 
-**Status**: active
+**Status**: completed
 
 ## Outcome
 
@@ -48,7 +48,7 @@ Operator rulings at report review (2026-12-19):
   *(Finding #1.)*
 - [x] **No local-PDF token reaches the download record**: the viewer's own Save stores no `goldfinch-file://<token>/…` address, and `pdf-open-policy.test.js` pins the `goldfinch-file:` chain → `save`/`not-http`. *(Finding #3.)*
 - [x] **`register-tab-ipc.js` no longer owns the local-PDF create branch and re-arm**: they live in `local-pdf-tab.js`, with no behaviour change and every pin intact. *(Finding #30.)*
-- [ ] **CLAUDE.md is at or under its new byte budget (target ≤ 70 KB)**:
+- [x] **CLAUDE.md is at or under its new byte budget (target ≤ 70 KB)**:
   - no line over 1.5 KB;
   - a unit test pins the budget;
   - local PDFs, the PDF/download policy and the Electron-bump checklist live in `docs/` (squawk 0248 absorbed);
@@ -84,7 +84,7 @@ Operator rulings at report review (2026-12-19):
 
 - [x] **Automation and `beforeunload` (Flight 1):** when an MCP `navigate`/`goBack`/`reload` meets a guard, should it raise the operator's dialog, proceed, or refuse with a reason? The reveal gate's lesson applies: live runs that raise real native dialogs need a >60 s timeout and must leave none open. *(Decided at Flight 1 design review.)* **Resolved (Flight 1, DR2):** automation proceeds past a guard; no dialog.
 - [x] **Re-arm vs popup (Flight 1):** refuse the re-arm while another contents shares the partition (Back shows the 404), or deny the popup allow path for an opener whose tab has a non-empty `localPdfSeen`, or both. **Resolved (Flight 1, PR1):** refuse at re-arm and at serve; the popup stays allowed.
-- [ ] **What stays in CLAUDE.md (Flight 2):** the boundary between invariant (stays) and reference (moves), and the byte-budget number.
+- [x] **What stays in CLAUDE.md (Flight 2):** the boundary between invariant (stays) and reference (moves), and the byte-budget number. **Resolved (Flight 2, KR1/KR2):** invariant + pin + link stay; budget 70,000 bytes / 1,500 per line (`claude-md-budget.test.js`).
 
 ## Known Issues
 
@@ -95,4 +95,4 @@ Operator rulings at report review (2026-12-19):
 > **Note:** These are tentative suggestions, not commitments. Flights are planned and created one at a time as work progresses. This list will evolve based on discoveries during implementation.
 
 - [x] Flight 1: [Navigation and local-PDF hardening](flights/01-navigation-and-local-pdf-hardening/flight.md): guest `will-prevent-unload` handling; one partition predicate enforced at re-arm; no token in download records; `local-pdf-tab.js` extraction.
-- [ ] Flight 2: [CLAUDE.md slimming](flights/02-claude-md-slimming/flight.md): move reference text to `docs/` (local PDFs, download policy, Electron-bump checklist), strip provenance, add the sortie 11/12 rules, pin a byte budget.
+- [x] Flight 2: [CLAUDE.md slimming](flights/02-claude-md-slimming/flight.md): move reference text to `docs/` (local PDFs, download policy, Electron-bump checklist), strip provenance, add the sortie 11/12 rules, pin a byte budget.

@@ -1,6 +1,6 @@
 'use strict';
 
-// Grep-AC suite (M18 F3 Leg 3 / CLAUDE.md's "Grep-AC convention") for structural invariants
+// Grep-AC suite (M18 F3 Leg 3 / docs/architecture.md's "Grep-AC convention") for structural invariants
 // this leg's acceptance criteria name literally, codified as a permanent regression net rather
 // than a one-off manual check. Each test source-scans the relevant file(s) — no boot, no DOM.
 

@@ -9,7 +9,7 @@
 // (the IPC-layer refusal, the DD13 native confirm gate) is out of scope here
 // — see the flight's CP4 for the full boundary.
 //
-// Grep-AC style (CLAUDE.md's "Grep-AC convention" / the
+// Grep-AC style (docs/architecture.md's "Grep-AC convention" / the
 // vault-restore-workflow-invariants.test.js precedent): source-scan, no
 // boot, no DOM.
 
@@ -107,7 +107,7 @@ test('AC15(d): the forbidden-reference regex above literally matches browser-imp
 /**
  * Extract one top-level factory-scoped function's body text (from
  * `function <name>(` up to the next `\n  function ` at the same 2-space
- * indent, or end of file) — the bounded non-greedy scan idiom (CLAUDE.md's
+ * indent, or end of file) — the bounded non-greedy scan idiom (docs/architecture.md's
  * regex-target-mutation-pin convention) so a match can never cross into the
  * NEXT function.
  * @param {string} src

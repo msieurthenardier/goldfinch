@@ -6,7 +6,7 @@ const { makeSettingsIpcHarness } = require('./helpers/settings-ipc-harness');
 const { makeTestRevealGate } = require('../helpers/reveal-gate-fixture');
 
 // Let the microtask queue drain around single-step MockTimers ticks (the real
-// setImmediate survives MockTimers' setTimeout interception) — CLAUDE.md's
+// setImmediate survives MockTimers' setTimeout interception) — docs/architecture.md's
 // MockTimers recipe, exemplar test/unit/capture-timeout.test.js.
 const drain = () => new Promise((r) => setImmediate(r));
 

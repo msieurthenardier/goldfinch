@@ -100,7 +100,7 @@ need another host.
 
 ## Re-running
 
-At every Electron bump (see `CLAUDE.md`, App database section), and updating the version stamp above as part of it:
+At every Electron bump (see `docs/electron-bump-checklist.md`), and updating the version stamp above as part of it:
 
 - `npm run tls-posture`: seconds, needs network, not part of `npm test`. Prints one line per endpoint and a versions
   line. Exit 0: every endpoint negotiated an ML-KEM hybrid. 1: a classical group, or no `kex=` line in the response. 2: a fetch failed (network); a

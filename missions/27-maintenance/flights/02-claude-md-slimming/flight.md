@@ -1,11 +1,11 @@
 # Flight: CLAUDE.md Slimming
 
-**Status**: ready
+**Status**: completed
 **Mission**: [Maintenance](../../mission.md)
 
 ## Contributing to Criteria
 
-- [ ] CLAUDE.md is at or under its new byte budget (target ≤ 70 KB), with no line over 1.5 KB and a unit test pinning the budget. Local PDFs, the PDF/download policy and the Electron-bump checklist live in `docs/`. The four sortie 11/12 rules are present, and the known-wrong sentences are corrected. (Findings #55–#58, #5, #71.)
+- [x] CLAUDE.md is at or under its new byte budget (target ≤ 70 KB), with no line over 1.5 KB and a unit test pinning the budget. Local PDFs, the PDF/download policy and the Electron-bump checklist live in `docs/`. The four sortie 11/12 rules are present, and the known-wrong sentences are corrected. (Findings #55–#58, #5, #71.)
 
 ---
 
@@ -25,9 +25,9 @@ The rules stay. What moves out is reference detail, rationale and history, each 
 
 This maintenance flight skips the Pre-Flight design phase. The design calls below are settled at leg design review:
 
-- [ ] **The keep rule.** What stays in CLAUDE.md: a rule an agent must not break, plus the test that pins it. What moves: mechanism detail, measurements, rationale, provenance and per-feature reference.
-- [ ] **The budget.** The byte number, the line cap (1.5 KB proposed), and whether the test also bounds section count. Precedent: `RENDERER_LINE_BUDGET` (`test/helpers/renderer-line-budget.js`), counted the way `seam-contract.test.js` counts.
-- [ ] **Docs homes.**
+- [x] **The keep rule.** What stays in CLAUDE.md: a rule an agent must not break, plus the test that pins it. What moves: mechanism detail, measurements, rationale, provenance and per-feature reference.
+- [x] **The budget.** The byte number, the line cap (1.5 KB proposed), and whether the test also bounds section count. Precedent: `RENDERER_LINE_BUDGET` (`test/helpers/renderer-line-budget.js`), counted the way `seam-contract.test.js` counts.
+- [x] **Docs homes.**
   - New: `docs/local-pdf.md` (0248), a download-policy doc (or a section of it), `docs/electron-bump-checklist.md`, and optionally `docs/reveal-gate.md`.
   - Existing: `docs/vault.md`, `docs/updates.md`, `docs/mcp-automation.md`, `docs/RELEASING.md`, `docs/dev-testing.md`, `docs/renderer-menu.md`.
 
@@ -37,7 +37,7 @@ N/A — decided at leg design review, recorded in the flight log.
 
 ### Prerequisites
 
-- [ ] None blocking. Coordinate with Flight 1: its CLAUDE.md edits (the `beforeunload` sentence, the partition predicate, the extraction's file names) land in this flight's new `docs/local-pdf.md` if Flight 2 lands first, or are carried over if Flight 1 lands first.
+- [x] None blocking. Coordinate with Flight 1: its CLAUDE.md edits (the `beforeunload` sentence, the partition predicate, the extraction's file names) land in this flight's new `docs/local-pdf.md` if Flight 2 lands first, or are carried over if Flight 1 lands first.
 
 ### Pre-Flight Checklist
 
@@ -81,12 +81,12 @@ N/A — maintenance flight (status `ready`); the open questions above are leg-de
 
 ### Checkpoints
 
-- [ ] Keep rule and budget decided; the target `docs/` homes listed.
-- [ ] Local PDFs and the download policy moved (0248 completed).
-- [ ] Update check, reveal gate and vault sections reduced to invariants with links.
-- [ ] Electron-bump checklist consolidated.
-- [ ] Provenance stripped; the four sortie rules added; #57, #5 and #71 corrected.
-- [ ] Byte-budget test green and neuter-verified; CLAUDE.md ≤ budget.
+- [x] Keep rule and budget decided; the target `docs/` homes listed.
+- [x] Local PDFs and the download policy moved (0248 completed).
+- [x] Update check, reveal gate and vault sections reduced to invariants with links.
+- [x] Electron-bump checklist consolidated.
+- [x] Provenance stripped; the four sortie rules added; #57, #5 and #71 corrected.
+- [x] Byte-budget test green and neuter-verified; CLAUDE.md ≤ budget.
 
 ### Adaptation Criteria
 
@@ -103,20 +103,20 @@ N/A — maintenance flight (status `ready`); the open questions above are leg-de
 
 > **Note:** These are tentative suggestions, not commitments. Legs are planned and created one at a time as the flight progresses. This list will evolve based on discoveries during implementation.
 
-- [ ] `keep-rule-and-budget`: decide the keep rule and the number, inventory the tests that read CLAUDE.md, and add the byte-budget test (red until the end, or set at the current size and lowered per leg).
-- [ ] `local-pdf-and-download-docs`: `docs/local-pdf.md` and the download-policy doc (0248); CLAUDE.md keeps the invariants.
-- [ ] `reference-sections-to-docs`: Update check, reveal gate, vault, MCP; provenance stripped; the four sortie rules; #57, #5 and #71.
-- [ ] `electron-bump-checklist`: one consolidated checklist; RELEASING.md and CLAUDE.md link to it.
+- [x] `keep-rule-and-budget`: folded into leg 01 (`budget-and-local-pdf-docs`). The budget test was set at the current size and lowered per leg. The keep rule and budget are recorded as KR1–KR4 in leg 01.
+- [x] `local-pdf-and-download-docs`: `docs/local-pdf.md` and the download-policy doc (0248); CLAUDE.md keeps the invariants.
+- [x] `reference-sections-to-docs`: Update check, reveal gate, vault, MCP; provenance stripped; the four sortie rules; #57, #5 and #71. Executed as two legs split by position: 02 (above `### App database`) and 03 (`reference-sections-to-docs-part-2`, the rest).
+- [x] `electron-bump-checklist`: one consolidated checklist; RELEASING.md and CLAUDE.md link to it.
 
 ---
 
 ## Post-Flight
 
 ### Completion Checklist
-- [ ] All legs completed
+- [x] All legs completed
 - [ ] Code merged (doc and test only)
-- [ ] Tests passing
-- [ ] Documentation updated
+- [x] Tests passing
+- [x] Documentation updated
 
 ### Verification
 - `wc -c CLAUDE.md` ≤ the budget. The budget test fails when one line or about 1 KB is added past the budget (neuter-verified).

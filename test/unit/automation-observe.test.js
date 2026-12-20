@@ -351,7 +351,7 @@ test('captureScreenshot: capturePage that NEVER settles → REJECTS at the bound
   // ATTACHED, so every isDestroyed() guard passes and capturePage() hangs forever.
   // Pre-F7 this wedged the request with no server-side recovery (reproduced live on
   // the rig at leg-2 smoke step 0: no response in 20s). MockTimers per-test (never
-  // file-global), per CLAUDE.md's recipe.
+  // file-global), per docs/architecture.md's recipe.
   t.mock.timers.enable({ apis: ['setTimeout'] });
 
   const guestWc = makeGuestWc(70);

@@ -438,3 +438,17 @@ uploaded anywhere.
 ## Writing an ES-module Electron main script
 
 A top-level `await app.whenReady()` in an `.mjs` main script hangs and never resolves, so the script never reaches `ready`. Use `app.whenReady().then(() => { … })` instead, as `scripts/tls-posture-probe.mjs` does. Measured on Electron 45.4.1 (`.then` reaches ready; the top-level await timed out at 20 s); re-check at the next Electron bump.
+
+## Command reference carried over from CLAUDE.md
+
+Verbatim from CLAUDE.md's *Commands* section (Mission 27 Flight 2).
+
+`npm run dev:automation` — canonical dev launch (`scripts/dev-launch.mjs`, WSL/headless friendly); dev-only, profile-isolated. Add `GOLDFINCH_AUTOMATION_ADMIN=1` when admin-tier MCP ops are needed. **Two consumer models, don't conflate**: script harnesses that re-capture the printed key each run add `GOLDFINCH_AUTOMATION_DEV_MINT=1` per launch (prints one parseable `AUTOMATION_DEV_MINT {"key":"<jarKey>","adminKey":"<adminKey>"}` line, both keys shown once) and attach via env-key scripts (`scripts/lib/mcp-client.mjs`); MCP clients holding a standing token in a static config (e.g. a `.mcp.json` entry — a legitimate, documented attach path) mint ONCE, then relaunch WITHOUT `DEV_MINT` — every re-mint **replaces** the stored per-jar/admin key hash, so a stale static config starts 401ing. Launch states, key capture, attach recipes, ozone/WSLg notes, web-compat triage order: `docs/dev-testing.md`; full MCP reference (incl. `.mcp.json` registration): `docs/mcp-automation.md`. **Operator standing preference**: behavior tests and live smokes run in Goldfinch dev mode (`dev:automation` + `GOLDFINCH_AUTOMATION_DEV_MINT=1`, key captured per launch, `connectAutomation()` env-key scripts) — never the registered `goldfinch-dev` MCP server.
+
+`git config blame.ignoreRevsFile .git-blame-ignore-revs` — one-time local setup so `git blame` skips mechanical reformat commits (currently just the Leg 1 Prettier reformat, `339e808`)
+
+`npm run tls-posture` — seconds-long Electron probe of the negotiated TLS key exchange (one `host tls kex http` line per Cloudflare trace endpoint, then `electron=… chrome=…`); exit 0 all ML-KEM hybrid, 1 a classical group, 2 a fetch failed. Needs network; NOT part of `npm test`. See `docs/post-quantum.md`.
+
+`npm run a11y` — axe-core audit (`scripts/a11y-audit.mjs`) against the RUNNING app over the MCP surface (zero CDP). Verify-only — NOT part of headless CI (needs the live GUI). Violations diff against the curated `ACCEPTED` allowlist baked into the script — only NEW `(rule id, node-selector)` findings fail. Run recipe (attach, audited states, gate tags, fixture, exclusions): `docs/dev-testing.md` → *a11y audit*.
+
+`npm run format:check` — `prettier --check .`; the CI gate (`.github/workflows/ci.yml`'s "Format check" step, which runs on every pull request and push to `main`) — fails the build on drift

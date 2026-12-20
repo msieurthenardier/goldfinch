@@ -10,7 +10,7 @@
 // rather than node:test's `mock` module).
 //
 // The bounded case-label scan (the sheet-automation-gate-invariant.test.js
-// idiom, CLAUDE.md "Grep-AC convention") keeps this file honest against
+// idiom, docs/architecture.md "Grep-AC convention") keeps this file honest against
 // drift: if overlay-dispatch.js gains or loses a `case` label in
 // dispatchActivation without a matching describe block below, the scan test
 // fails loudly instead of the extraction silently losing coverage.
