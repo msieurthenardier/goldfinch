@@ -81,6 +81,22 @@ answered `ahead` and the run refused, creating no release. That showed `GITHUB_S
 the tagged commit and that the job's token may call the compare endpoint. It has since passed for stable tags
 on squash commits of `main`: v0.19.16 and v0.19.17 both logged `answer='identical'` and published.
 
+### Required check and the accepted prerelease gap
+
+Operator ruling 2026-12-19: the `ci.yml` job "Build check (linux)" is a **required status check** on the
+`main` ruleset, so nothing merges to `main` without passing tests, typecheck, lint, format and the audit.
+Read back on 2026-12-20 with `gh api repos/:owner/:repo/rulesets/<id>`: `required_status_checks` lists
+`Build check (linux)`. A stable tag must be on `main`, so a stable release always has CI behind it. This
+settles the question from Mission 24 (run tests in the release build, or check that the tagged commit passed
+CI).
+
+One gap is **accepted**. A prerelease (`-rc.N`) tag skips the on-main check, so an rc tag pushed on an
+unmerged commit can publish a prerelease with no tests behind it. This is accepted because:
+
+- a prerelease is never "latest";
+- the update check believes stable tags only (`parseStableTag`);
+- releases are immutable, so a bad rc is superseded by the next `N`, never edited.
+
 ## Release notes
 
 Each release's title and text come from `docs/releases/vX.Y.Z.md`; the format is `docs/releases/README.md`.

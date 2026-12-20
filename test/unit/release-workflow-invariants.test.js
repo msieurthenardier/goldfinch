@@ -87,21 +87,23 @@ test('build job: contents: read only, and no token or secret anywhere in it', ()
   assert.doesNotMatch(jobs.build, /secrets\.|GH_TOKEN|GITHUB_TOKEN|github\.token/i);
 });
 
-test('every actions/checkout step in build.yml sets persist-credentials: false', () => {
+test('every actions/checkout step in build.yml and ci.yml sets persist-credentials: false', () => {
   let seen = 0;
-  for (const [name, job] of Object.entries(jobs)) {
-    const lines = job.split('\n');
-    lines.forEach((l, i) => {
-      if (!/uses: actions\/checkout@/.test(l)) return;
-      seen++;
-      let j = i + 1;
-      const step = [];
-      while (j < lines.length && !/^\s*- /.test(lines[j]) && lines[j].trim() !== '') step.push(lines[j++]);
-      assert.ok(
-        step.some((s) => /^\s+persist-credentials: false\s*$/.test(s)),
-        `${name}: checkout without persist-credentials: false`
-      );
-    });
+  for (const f of ['build.yml', 'ci.yml']) {
+    for (const [name, job] of Object.entries(jobsOf(read(f)))) {
+      const lines = job.split('\n');
+      lines.forEach((l, i) => {
+        if (!/uses: actions\/checkout@/.test(l)) return;
+        seen++;
+        let j = i + 1;
+        const step = [];
+        while (j < lines.length && !/^\s*- /.test(lines[j]) && lines[j].trim() !== '') step.push(lines[j++]);
+        assert.ok(
+          step.some((s) => /^\s+persist-credentials: false\s*$/.test(s)),
+          `${f} ${name}: checkout without persist-credentials: false`
+        );
+      });
+    }
   }
   assert.ok(seen > 0, 'no actions/checkout step found');
 });

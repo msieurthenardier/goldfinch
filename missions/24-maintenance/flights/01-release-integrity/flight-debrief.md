@@ -100,7 +100,7 @@ A release now sees its own gate. This addresses maintenance report 2026-11-18, f
 ## Recommendations
 
 1. **Watch the next real release as the audit gate's tag-path confirmation,** and record the result in that release's notes or the release-prep PR.
-2. **Close the next release-integrity gap:** have the release build also run `npm test` (and typecheck / lint), or add a check that the tagged SHA passed Concourse. This needs an operator ruling; it was an acceptable variation, not done here.
+2. **Close the next release-integrity gap:** have the release build also run `npm test` (and typecheck / lint), or add a check that the tagged SHA passed Concourse. This needs an operator ruling; it was an acceptable variation, not done here. *(Settled 2026-12-19: "Build check (linux)" is a required check on `main`; the prerelease gap is accepted. See squawk 0258, `docs/RELEASING.md`.)*
 3. **Harden the release invariant pins and the Dependabot note:** squawks 0225 and 0226.
 4. **Before ruling on any finding that depends on external state, re-query it** (`withdrawn_at` included) and record the query and its date in the ruling.
 
