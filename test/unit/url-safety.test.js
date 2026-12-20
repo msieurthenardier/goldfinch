@@ -327,3 +327,35 @@ test('internal: rejects object', () => {
 test('internal: rejects malformed URL (no scheme)', () => {
   assert.equal(isInternalPageUrl('not-a-url'), false);
 });
+
+// Squawk 0266: favicon sinks accept only data:image URLs.
+test('isDataImageUrl accepts data:image and rejects everything else', () => {
+  const { isDataImageUrl } = require('../../src/shared/url-safety');
+  assert.equal(isDataImageUrl('data:image/png;base64,AAAA'), true);
+  for (const bad of [
+    'https://evil.example/x.png',
+    'javascript:alert(1)',
+    'data:text/html,<b>x</b>',
+    'DATA:image/png;base64,AAAA',
+    '',
+    null,
+    undefined,
+    ['data:image/png'],
+    { startsWith: () => true }
+  ]) {
+    assert.equal(isDataImageUrl(bad), false, String(bad));
+  }
+});
+
+// Squawk 0266: renderer.js's onTabFavicon sink is guarded (it has no harness;
+// wrap-insensitive source pin).
+test('renderer.js onTabFavicon returns unless the favicon is a data:image URL', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const src = fs.readFileSync(path.join(__dirname, '../../src/renderer/renderer.js'), 'utf8');
+  const re = /const fav = favicons && favicons\[0\];\s*if \(!isDataImageUrl\(fav\)\) return;/;
+  assert.ok(re.test(src), 'guard present');
+  const mutated = src.replace(re, 'const fav = favicons && favicons[0];\n  if (!fav) return;');
+  assert.notEqual(mutated, src, 'mutation applied');
+  assert.ok(!re.test(mutated));
+});

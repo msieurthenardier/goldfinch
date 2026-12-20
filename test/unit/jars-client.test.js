@@ -22,8 +22,8 @@ async function makeHarness() {
     bridge,
     ctx,
     burner: { id: '__burner__', name: 'Burner', color: '#999' },
-    isWebTab: (tab) => !tab.trusted,
-    isInternalTab: (tab) => !!(tab && tab.trusted),
+    isWebTab: (tab) => !(tab && tab.container && tab.container.id === 'internal'),
+    isInternalTab: (tab) => !!(tab && tab.container && tab.container.id === 'internal'),
     activateTab: (id) => {
       events.push(['activate', id]);
       ctx.activeTabId = id;
@@ -138,4 +138,26 @@ test('routing helpers preserve persistent jars and mint fresh burner identities'
     partition: 'burner:250000000',
     burner: true
   });
+});
+
+test('jars-changed skips internal and burner tabs by the predicate, not by .trusted', async () => {
+  const h = await makeHarness();
+  await h.client.boot;
+  h.events.length = 0;
+  // `.trusted` deliberately disagrees with the predicate: only the container decides.
+  const internal = { id: 'int', trusted: false, container: { id: 'internal' }, wcId: 1 };
+  const burnerTab = { id: 'bur', trusted: true, container: { id: 'b1', burner: true }, wcId: 2 };
+  const web = { id: 'web', trusted: true, container: { id: 'personal', name: 'Old' }, wcId: 3 };
+  for (const t of [internal, burnerTab, web]) h.ctx.tabs.set(t.id, t);
+  h.callbacks.changed({
+    containers: [{ id: 'personal', name: 'Renamed', color: '#abc', partition: 'persist:personal' }],
+    defaultId: 'personal'
+  });
+  assert.equal(internal.container.id, 'internal');
+  assert.equal(burnerTab.container.id, 'b1');
+  assert.equal(web.container.name, 'Renamed');
+  assert.deepEqual(
+    h.events.filter((e) => e[0] === 'close' || e[0] === 'activate'),
+    []
+  );
 });

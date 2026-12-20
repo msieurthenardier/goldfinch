@@ -1,8 +1,11 @@
 'use strict';
 
 const { test } = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const assert = require('node:assert/strict');
-const { siteOf, isSiteCookie } = require('../../src/main/site-cookies');
+const { siteOf, isSiteCookie, SITE_COOKIE_LIST_CAP } = require('../../src/main/site-cookies');
 const { registrableDomain, hostnameOf } = require('../../src/main/trackers');
 
 const deps = { registrableDomain, hostnameOf };
@@ -50,4 +53,22 @@ test('isSiteCookie is false for an empty or non-string site and a malformed cook
   for (const s of ['', null, undefined, 5, {}, ['example.com']]) assert.equal(mine('example.com', s), false, String(s));
   assert.equal(isSiteCookie(null, 'example.com', deps), false);
   assert.equal(isSiteCookie({ domain: 5 }, 'example.com', deps), false);
+});
+
+// Drift guard: main's list cap and the panel's render cap are separate constants; the panel's
+// "showing the first N of M" text is only truthful while N <= the cap main sends, and only one
+// literal may carry each number.
+test('the panel render cap never exceeds main list cap and is the only source of the shown count', async () => {
+  const root = path.join(__dirname, '../../src');
+  const ctrlPath = path.join(root, 'renderer/chrome/privacy-controller.js');
+  const { COOKIE_LIST_RENDER_CAP } = await import(pathToFileURL(ctrlPath).href);
+  assert.ok(Number.isInteger(COOKIE_LIST_RENDER_CAP) && COOKIE_LIST_RENDER_CAP > 0);
+  assert.ok(Number.isInteger(SITE_COOKIE_LIST_CAP) && SITE_COOKIE_LIST_CAP >= COOKIE_LIST_RENDER_CAP);
+  const ctrl = fs.readFileSync(ctrlPath, 'utf8');
+  assert.match(ctrl, /ckCount\s*>\s*COOKIE_LIST_RENDER_CAP/);
+  assert.match(ctrl, /showing the first \$\{COOKIE_LIST_RENDER_CAP\} of/);
+  assert.match(ctrl, /ckList\.slice\(\s*0\s*,\s*COOKIE_LIST_RENDER_CAP\s*\)/);
+  assert.doesNotMatch(ctrl, /ckCount\s*>\s*\d|first \d+ of|ckList\.slice\(\s*0\s*,\s*\d/);
+  const ipc = fs.readFileSync(path.join(root, 'main/register-browser-ipc.js'), 'utf8');
+  assert.match(ipc, /list\.slice\(\s*0\s*,\s*SITE_COOKIE_LIST_CAP\s*\)/);
 });

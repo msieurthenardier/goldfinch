@@ -3,6 +3,13 @@ import { isInternalPageUrl } from '../../shared/url-safety.js';
 
 /** @typedef {any} Tab */
 
+/**
+ * Rows the Cookies card renders and the "showing the first N of M" text names. Main caps the
+ * list it sends at `SITE_COOKIE_LIST_CAP` (src/main/site-cookies.js); drift-guarded by
+ * test/unit/site-cookies.test.js.
+ */
+export const COOKIE_LIST_RENDER_CAP = 50;
+
 /** @param {any} deps */
 export function createPrivacyController(deps) {
   const {
@@ -575,10 +582,10 @@ export function createPrivacyController(deps) {
           : 'No site',
       ''
     );
-    if (ck && ckCount > 50 && ckList.length) {
+    if (ck && ckCount > COOKIE_LIST_RENDER_CAP && ckList.length) {
       const more = document.createElement('div');
       more.className = 'ps-sub';
-      more.textContent = `showing the first 50 of ${ckCount}`;
+      more.textContent = `showing the first ${COOKIE_LIST_RENDER_CAP} of ${ckCount}`;
       cSec.appendChild(more);
     }
     const note = document.createElement('div');
@@ -602,7 +609,8 @@ export function createPrivacyController(deps) {
       jarBtns.appendChild(pButton('All cookies in this jar', () => openJarsPage('jar-' + jar.id + '--cookies')));
       cSec.appendChild(jarBtns);
     }
-    if (ckList.length) cSec.appendChild(pList(ckList.slice(0, 50).map((c) => `${c.name} — ${c.domain}`)));
+    if (ckList.length)
+      cSec.appendChild(pList(ckList.slice(0, COOKIE_LIST_RENDER_CAP).map((c) => `${c.name} — ${c.domain}`)));
     body.appendChild(cSec);
 
     // Fingerprinting
@@ -644,7 +652,7 @@ export function createPrivacyController(deps) {
     s.className = 'privacy-section';
     s.innerHTML =
       `<div class="ps-title">${escapeHtml(title)}</div>` +
-      `<div class="ps-big ${num ? 'hot' : ''}">${num}</div><div class="ps-sub">${escapeHtml(label)}</div>`;
+      `<div class="ps-big ${num ? 'hot' : ''}">${escapeHtml(num)}</div><div class="ps-sub">${escapeHtml(label)}</div>`;
     return s;
   }
   // Tracker list with a blocked/allowed status tag per domain.

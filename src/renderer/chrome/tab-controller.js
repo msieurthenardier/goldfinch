@@ -4,6 +4,7 @@
 // the strip shows, so census title can never drift from it on a failed tab.
 import { LOAD_STATES, failedTabTitle } from '../../shared/load-failure.js';
 import { neighbourAfterRemoval } from '../../shared/tab-order.js';
+import { isDataImageUrl } from '../../shared/url-safety.js';
 
 /**
  * @typedef {{
@@ -1265,7 +1266,7 @@ export function createTabController(deps) {
     // Direct wcId assignment (review M3): no tabCreate invoke, no provisioning
     // .then — the guest view was re-parented main-side before this send.
     tab.wcId = payload.wcId;
-    if (typeof payload.favicon === 'string' && payload.favicon) {
+    if (isDataImageUrl(payload.favicon)) {
       tab.favicon = payload.favicon;
       const img = /** @type {HTMLImageElement|null} */ (tab.btn.querySelector('.tab-fav'));
       if (img) {

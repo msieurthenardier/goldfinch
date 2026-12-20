@@ -8,7 +8,7 @@ import { BURNER } from '../shared/burner.js';
 import { buildContainerModel } from '../shared/container-menu.js';
 import { buildAutomationIndicatorModel } from '../shared/automation-indicator-model.js';
 import { isSafeColor } from '../shared/safe-color.js';
-import { isSafeTabUrl, isSafePosterUrl, isInternalPageUrl } from '../shared/url-safety.js';
+import { isSafeTabUrl, isSafePosterUrl, isInternalPageUrl, isDataImageUrl } from '../shared/url-safety.js';
 import { toMediaProxyUrl } from '../shared/media-proxy.js';
 import { keydownToAction } from '../shared/keydown-action.js';
 import { deriveSiteInfo } from '../shared/site-info.js';
@@ -1198,7 +1198,7 @@ window.goldfinch.onTabFavicon(({ wcId, favicons }) => {
   const tab = findTabByWcId(wcId);
   if (!tab) return;
   const fav = favicons && favicons[0];
-  if (!fav) return;
+  if (!isDataImageUrl(fav)) return;
   tab.favicon = fav;
   const img = /** @type {HTMLImageElement|null} */ (tab.btn.querySelector('.tab-fav'));
   if (img) {

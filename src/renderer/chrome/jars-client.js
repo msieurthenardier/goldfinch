@@ -18,7 +18,7 @@ export function createJarsClient({
     const snapshot = [...ctx.tabs.values()];
     const orphans = [];
     for (const tab of snapshot) {
-      if (tab.trusted || (tab.container && tab.container.burner)) continue;
+      if (isInternalTab(tab) || (tab.container && tab.container.burner)) continue;
       const fresh = state.containers.find((entry) => entry && tab.container && entry.id === tab.container.id);
       if (!fresh) {
         orphans.push(tab);
