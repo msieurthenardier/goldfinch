@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 // Per-tab counts of input that AUTOMATION is injecting (Mission 23 Flight 2, leg `automation-input`,

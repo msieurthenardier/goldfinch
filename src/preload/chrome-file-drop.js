@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 // Mission 26 Flight 2 (leg `local-pdf-drop`, DD5): the pure half of the chrome's OS file-drop intake.

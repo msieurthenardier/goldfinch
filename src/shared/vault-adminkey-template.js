@@ -4,21 +4,21 @@ import { buildCopyIcon } from './copy-icon.js';
 
 // DOM builder for the menu-overlay sheet's `vault-adminkey-show` template (M12 Flight 4
 // Leg 3 admin-key-provision, flight DD4 / mission durable-grant step-up) — the ONE-TIME,
-// read-only display of a freshly-minted admin PRIVATE key. Extracted as a pure, document-
+// read-only display of a freshly-minted admin key (a symmetric `GFADMIN-` secret). Extracted as a pure, document-
 // injected builder (the vault-accesskey-template.js idiom) so the structure / aria contract
 // is unit-testable against the fake-document helper without a live sheet. menu-overlay.js
-// imports this, then wires behavior (render the private key, Copy, the explicit acknowledge,
+// imports this, then wires behavior (render the key, Copy, the explicit acknowledge,
 // drop-the-reference-on-close).
 //
-// SECURITY (leg core): the admin private key is shown ONCE. The card OPTS OUT of the shared
+// SECURITY (leg core): the admin key is shown ONCE. The card OPTS OUT of the shared
 // dismiss wiring (menu-overlay.js passes dismissible:false, parallel to vault-accesskey-show)
 // — Escape / backdrop-click / window-blur must NOT close it; only the deliberate acknowledge
-// closes (the private key is unrecoverable once dismissed — the seal is already rotated to its
-// public half). The key is rendered via textContent only (never markup) and dropped from the
+// closes (the key is unrecoverable once dismissed — only its HKDF-wrapped envelope
+// `mrk.adminSecret` is stored, never the secret). The key is rendered via textContent only (never markup) and dropped from the
 // DOM on close. The Copy button copies the key (main owns the OS clipboard write).
 
 /**
- * Build the vault-adminkey-show card DOM. The admin private key is a read-only display
+ * Build the vault-adminkey-show card DOM. The admin key is a read-only display
  * element (no input — nothing to submit); Copy + Acknowledge are the only controls. The
  * acknowledge button is the LAST child of `.new-container-actions` (the a11y-audit's
  * dismiss-locked branch clicks `.new-container-actions button:last-child`).
@@ -92,7 +92,7 @@ export function buildVaultAdminKeyCard(document) {
   actions.appendChild(acknowledge);
   card.appendChild(actions);
 
-  // Scrub the displayed admin private key from the DOM — the "never retained past the
+  // Scrub the displayed admin key from the DOM — the "never retained past the
   // display" invariant (M15 F3 DD1f). Closes over the key display node so menu-overlay.js's
   // onClose clears it via an importable, unit-testable seam (refs.scrub()).
   const scrub = () => {

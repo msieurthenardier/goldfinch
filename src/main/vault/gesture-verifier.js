@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 // The pure decision behind "only a real click raises the vault picker" (Mission 23 Flight 1, leg

@@ -130,7 +130,5 @@ function isRepeatSafeAction(action) {
 // src/shared/ dual-export pattern's own convention).
 module.exports = {
   isChromeActionForwardable,
-  isRepeatSafeAction,
-  WEB_CHROME_ACTIONS,
-  INTERNAL_CHROME_ACTIONS
+  isRepeatSafeAction
 };

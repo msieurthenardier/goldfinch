@@ -1,3 +1,4 @@
+// @ts-check
 // Pure, DOM-free model for the goldfinch://settings "Default PDF viewer" row (Mission 26 F2
 // leg 5, DD6). Projects { status, lastResult, inFlight } to render copy; never throws, never
 // caches. The Linux copy states the EFFECT of `xdg-mime query default` (what xdg-open does),

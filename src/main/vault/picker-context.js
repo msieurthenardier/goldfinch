@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 // The per-open vault PICKER CONTEXT (Mission 23 Flight 1, leg `vault-fill-trust`, revised DD4/DD5).

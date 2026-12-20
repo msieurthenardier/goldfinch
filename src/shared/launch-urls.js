@@ -4,7 +4,7 @@
 // their normalized `new URL().href` form. Never throws.
 import { isSafeTabUrl } from './url-safety.js';
 
-export const MAX_LAUNCH_URLS = 20;
+const MAX_LAUNCH_URLS = 20;
 
 /**
  * Filters candidate strings to normalized, de-duplicated, capped http(s) URLs.

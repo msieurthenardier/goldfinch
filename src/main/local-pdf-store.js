@@ -255,4 +255,4 @@ function createLocalPdfStore({ randomBytes = crypto.randomBytes } = {}) {
   };
 }
 
-module.exports = { createLocalPdfStore, MAX_HANDLES_PER_WINDOW, TOKEN_BYTES, HANDLE_BYTES };
+module.exports = { createLocalPdfStore, MAX_HANDLES_PER_WINDOW, TOKEN_BYTES };

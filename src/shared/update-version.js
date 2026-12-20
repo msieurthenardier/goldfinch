@@ -8,7 +8,7 @@ export const LATEST_RELEASE_API_URL = 'https://api.github.com/repos/msieurthenar
 // `owner/repo` — drift-guarded against package.json `build.publish`.
 export const REPO_SLUG = 'msieurthenardier/goldfinch';
 export const MAX_BODY_BYTES = 512 * 1024;
-export const MAX_TAG_LENGTH = 64;
+const MAX_TAG_LENGTH = 64;
 
 const NUM = '(0|[1-9][0-9]*)';
 const STABLE_TAG = new RegExp('^v' + NUM + '\\.' + NUM + '\\.' + NUM + '$');

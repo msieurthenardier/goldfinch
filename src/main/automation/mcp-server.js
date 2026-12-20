@@ -112,7 +112,7 @@ function redactUrlForAudit(rawUrl) {
  * call site) lets result-dependent ops enrich the detail: `vaultFill` appends the
  * resolved fill origin, `vaultUnlock` records the unlocked-vault count. It defaults
  * to `undefined`, so every existing 2-arg caller keeps its exact prior behavior.
- * The secret invariant holds: no accessKey / admin private key / password / TOTP
+ * The secret invariant holds: no accessKey / admin key / password / TOTP
  * secret / recovery code is ever read from args OR the result. The vault ops'
  * `origin` detail below is exempt from `redactUrlForAudit` on purpose — it is a
  * `scheme://host[:port]` Origin (see `origin-guard.js`), never a full URL, so it

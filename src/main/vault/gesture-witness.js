@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 // Per-tab witness of REAL pointer input, and the admission of the vault fill icon's two gesture

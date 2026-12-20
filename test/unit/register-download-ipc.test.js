@@ -1205,7 +1205,6 @@ function ORIGIN_EMPTY() {
 }
 
 test('policy: a pending media-panel record wins over a block (rule 1)', async () => {
-  const h = policyHarness();
   // reach the media path through the real handlers is covered above; here the pending map is fed by the real registrar
   const fresh = (() => {
     const handlers = new Map();
@@ -1252,7 +1251,6 @@ test('policy: a pending media-panel record wins over a block (rule 1)', async ()
     });
     return { handlers, chromeSender, wireDownloadHandler, effects, traces };
   })();
-  void h;
   const sess = fakeSession();
   fresh.wireDownloadHandler(sess);
   const url = `${POLICY_ORIGIN}/doc-attachment.pdf`;
