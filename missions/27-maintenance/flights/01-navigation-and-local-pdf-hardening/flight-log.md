@@ -43,7 +43,7 @@ Three behavior specs ran at flight end:
 - Reveal gate `tabInactive` / commit aborts: `onTabLeftFront` untouched; `main.js` hands the COMPOSED `composedTabInactive` (reveal gate first) to `registerTabIpc` and `createHtmlFullscreen`; reveal-gate tests green.
 - `npm test`, `typecheck`, `lint`, `format:check` green on the staged tree.
 
-**Test counts**: `npm test` 8054 tests, 8049 pass, 0 fail, 1 skipped, 4 todo (baseline 8007, +47 new tests across `unload-guard.test.js`, `unload-guard-wiring-invariant.test.js`, `register-tab-ipc.test.js`, `guest-wiring.test.js`, `automation-nav.test.js` and `automation-engine.test.js`).
+**Test counts**: `npm test` 8054 tests, 8049 pass, 0 fail, 1 skipped, 4 todo (baseline 8007 pass; +42 passing tests, counted pass-to-pass — the earlier "+47" subtracted the pass baseline from the 8054 total — across `unload-guard.test.js`, `unload-guard-wiring-invariant.test.js`, `register-tab-ipc.test.js`, `guest-wiring.test.js`, `automation-nav.test.js` and `automation-engine.test.js`).
 
 **Deviations**:
 - A1/A5/A7 followed. The existing pins `load-site-inventory.test.js` (re-keyed `tab-navigate` -> `runNavigateVerb`) and `reveal-gate-stranding-wiring.test.js` (regexes now expect `composedTabInactive`, plus a pin that it calls the reveal gate first) were updated for the leg's own refactor, as the amendments anticipated.

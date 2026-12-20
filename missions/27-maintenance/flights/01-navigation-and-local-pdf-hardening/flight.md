@@ -1,6 +1,6 @@
 # Flight: Navigation and Local-PDF Hardening
 
-**Status**: landed
+**Status**: completed
 **Mission**: [Maintenance](../../mission.md)
 
 ## Contributing to Criteria
