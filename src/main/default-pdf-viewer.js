@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 // Electron-free default-PDF-viewer status/action module (Mission 26 Flight 2 leg 5, DD6).
@@ -8,7 +9,6 @@
 const { WIN_DEFAULT_APPS_URL } = require('./default-browser');
 
 const DESKTOP_FILE = 'goldfinch.desktop';
-const PDF_MIME = 'application/pdf';
 const EXEC_TIMEOUT_MS = 10000;
 
 function createDefaultPdfViewer({ app, shell, execFile, platform, env, logger }) {
@@ -76,4 +76,4 @@ function createDefaultPdfViewer({ app, shell, execFile, platform, env, logger })
   return { getStatus, makeDefault };
 }
 
-module.exports = { createDefaultPdfViewer, DESKTOP_FILE, PDF_MIME };
+module.exports = { createDefaultPdfViewer };

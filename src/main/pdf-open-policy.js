@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 // Mission 26 Flight 1: the pure decisions behind "a PDF link opens in the tab" and "a download a page starts

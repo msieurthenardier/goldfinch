@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 // The one in-memory store behind Mission 26's download / PDF policy (flight DD7a, DD7b, DD14, DD16).

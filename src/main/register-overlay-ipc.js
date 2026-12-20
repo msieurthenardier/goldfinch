@@ -495,7 +495,7 @@ function registerOverlayIpc({
   // { ok:false } (the vaultUnlock pattern) so a WRONG master password re-prompts and NOTHING is rotated
   // (the step-up re-unwraps the master envelope BEFORE any write). On success we (a) close the sheet and
   // (b) drive the OWNING window's chrome to open the read-only, dismiss-locked vault-adminkey-show sheet
-  // with the NEW admin private key (POST-write ordering) — shown ONCE (never in the invoke reply, never
+  // with the NEW admin key (POST-write ordering) — shown ONCE (never in the invoke reply, never
   // in the page DOM). Gated on the vaultRotateAdminKey injection.
   if (vaultRotateAdminKey) {
     gate.sheet.handle(

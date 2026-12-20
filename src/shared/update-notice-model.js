@@ -26,8 +26,8 @@ function isStableVersion(v) {
 
 export const DOWNLOAD_HINT = 'Downloads the installer for this computer. Run it to update.';
 export const NO_DIRECT_HINT = 'Download the installer for your system from the release page, then run it to update.';
-export const DOWNLOAD_STARTED_HINT = 'Download started — find it in Downloads, then run it to update.';
-export const DOWNLOAD_FAILED_HINT = 'Could not start the download. Use the release page instead.';
+const DOWNLOAD_STARTED_HINT = 'Download started — find it in Downloads, then run it to update.';
+const DOWNLOAD_FAILED_HINT = 'Could not start the download. Use the release page instead.';
 
 /**
  * The hint after a click, from main's answer to the no-argument download call (or null when the call

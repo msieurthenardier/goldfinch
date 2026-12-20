@@ -85,4 +85,4 @@ function boundaryTarget({ seq, webviews, address, backward }) {
   return post.length > 0 ? post[0] : address;
 }
 
-export { planTab, boundaryTarget, splitSequence };
+export { planTab, boundaryTarget };

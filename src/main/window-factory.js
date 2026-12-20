@@ -317,7 +317,7 @@ function createWindowFactory(deps) {
     // focus (register-tab-ipc.js), disarmed at `did-navigate`/`did-fail-load`
     // (guest-wiring.js); (2) `win.isFocused()` — a real app-switch (alt-tab to
     // another application) must never pull focus back, the same posture as the
-    // menu-overlay sheet's keep-focus reassert (CLAUDE.md "Keep-focus opens");
+    // menu-overlay sheet's keep-focus reassert (docs/renderer-menu.md, `keepFocus` opens);
     // (3) no sheet menu open — an open menu is the operator's focus to keep
     // (DD1's `findOverlay.hide()` posture).
     chromeView.webContents.on('blur', () => {

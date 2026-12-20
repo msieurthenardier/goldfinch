@@ -99,19 +99,6 @@ export function deriveSecurityState(args) {
 }
 
 /**
- * DD8: true for the two states that must say "not secure" — `insecure`
- * (plain http:) and `overridden` (a certificate error the operator let
- * through this session). `secure`/`internal`/`none` (and anything
- * unrecognized) are not-secure = false — `none` (a blank/failed/pre-push
- * tab) deliberately carries no security claim at all, positive or negative.
- * @param {unknown} state
- * @returns {boolean}
- */
-export function isNotSecure(state) {
-  return state === SECURITY_STATES.INSECURE || state === SECURITY_STATES.OVERRIDDEN;
-}
-
-/**
  * DD8: the ONE "not secure" vocabulary source for the site-info popup's
  * Connection row (chip labels/titles are chipAriaLabel/chipTitle below —
  * same words, different rendering slot). `overridden` is the only state that

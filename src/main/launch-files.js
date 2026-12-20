@@ -174,7 +174,5 @@ module.exports = {
   extractLaunchFiles,
   admitLaunchFile,
   displayNameOf,
-  MAX_LAUNCH_FILES,
-  DISPLAY_PATH_MAX_CHARS,
-  DISPLAY_NAME_MAX_CHARS
+  MAX_LAUNCH_FILES
 };

@@ -1663,7 +1663,7 @@ import {
   // DISMISS-DISABLED, MIRRORING vault-accesskey-show. The { adminKey } arrives in the
   // channel-3 init model; it is rendered via textContent only, copied via main's OS-clipboard
   // write, and its reference is DROPPED on close (never re-emitted on model-replace). Escape /
-  // backdrop / window-blur must NOT close it — only the explicit acknowledge (the private key is
+  // backdrop / window-blur must NOT close it — only the explicit acknowledge (the admin key is
   // unrecoverable): the entry carries dismissible:false and attachModalCard is wired
   // dismissible:false (Escape/backdrop inert; Tab still traps).
 
@@ -1671,7 +1671,7 @@ import {
   const adminKeyNode = adminKey.node;
   root.appendChild(adminKeyNode);
 
-  /** @type {string | null} the minted admin private key currently displayed — dropped on close. */
+  /** @type {string | null} the minted admin key currently displayed — dropped on close. */
   let adminKeySecret = null;
 
   // no `items` — roving no-ops; Tab-cycling is the modal-card helper below.
@@ -1705,7 +1705,7 @@ import {
     close: () => {} // dismiss-disabled — Escape/backdrop never close (see above)
   });
 
-  /** Render the minted admin private key into the read-only display (textContent only) + stash
+  /** Render the minted admin key into the read-only display (textContent only) + stash
    * it for Copy. Re-reads the model each init, so a model-replace never re-emits a stale key.
    * @param {any} model */
   function renderAdminKey(model) {
@@ -3149,7 +3149,7 @@ import {
       menuController.open(accessKeyEntry, 0);
     } else if (template === 'vault-adminkey-show') {
       // Read-only, DISMISS-DISABLED one-time minted-admin-key display. Render FIRST (stashes the
-      // private key from the object model), then open through the controller. onOpen focuses the
+      // admin key from the object model), then open through the controller. onOpen focuses the
       // key value; it must NOT fall through to the non-focusing fallback.
       renderAdminKey(model);
       menuController.open(adminKeyEntry, 0);

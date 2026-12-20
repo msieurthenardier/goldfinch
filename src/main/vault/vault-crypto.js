@@ -24,7 +24,8 @@
 //   | master         | scrypt(password, salt, params)  (async, stretched)  |
 //   | recovery       | hkdf(recoveryMaterial, salt, info)  (high-entropy)  |
 //   | <access-key-id>| hkdf(accessSecret, salt, info)   (per-jar grant)    |
-//   | admin-pub      | X25519 ECDH → hkdf(sharedSecret)  (asymmetric seal) |
+//   | admin-<hex>    | hkdf(adminSecret, salt, info)  (`GFADMIN-` secret)  |
+//   | admin-pub      | RETIRED, read-only: X25519 ECDH → hkdf(sharedSecret) |
 //
 // AUTHENTICATED HEADERS (design review): each envelope's `keyId` + `type` and the
 // document `version` are bound as GCM AAD, and the same `version` binds the items
