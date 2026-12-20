@@ -48,18 +48,17 @@ function failingPins({ tabSrc, fsSrc, mainSrc, wiringSrc, factorySrc, sendersSrc
     fails.push('html-fullscreen.js site passes revealTabInactive');
   if (!/tabInactive\?\.\(wcId\)/.test(maskComments(tabSrc))) fails.push('onTabLeftFront calls tabInactive');
   const mm = maskComments(mainSrc);
-  if (
-    !/registerTabIpc\(\{(?:(?!\n\}\);)[\s\S])*?revealTabInactive:\s*\(wcId\)\s*=>\s*revealGate\.tabInactive\(wcId\)/.test(
-      mm
-    )
-  )
+  if (!/registerTabIpc\(\{(?:(?!\n\}\);)[\s\S])*?revealTabInactive:\s*composedTabInactive,/.test(mm))
     fails.push('main.js hands registerTabIpc the gate tabInactive');
+  if (!/createHtmlFullscreen\(\{(?:(?!\n\}\);)[\s\S])*?revealTabInactive:\s*composedTabInactive,/.test(mm))
+    fails.push('main.js hands createHtmlFullscreen the gate tabInactive');
+  // Mission 27 F1: the hand-off is the COMPOSED function, the reveal gate's own tabInactive first.
   if (
-    !/createHtmlFullscreen\(\{(?:(?!\n\}\);)[\s\S])*?revealTabInactive:\s*\(wcId\)\s*=>\s*revealGate\.tabInactive\(wcId\)/.test(
+    !/const composedTabInactive = \(wcId\) => \{\s*try \{\s*revealGate\.tabInactive\(wcId\);[\s\S]*?unloadGuard\.tabInactive\(wcId\)/.test(
       mm
     )
   )
-    fails.push('main.js hands createHtmlFullscreen the gate tabInactive');
+    fails.push('composedTabInactive calls the reveal gate first, then the unload guard');
   if (!/createRevealGate\(\{(?:(?!\n\}\);)[\s\S])*?\.\.\.createGateSenderResolvers\(registry\)/.test(mm))
     fails.push('main.js gives the gate the shared sender resolvers (which carry the active-tab predicate)');
   if (
@@ -143,12 +142,7 @@ test('each pin flips when its wiring is removed (neuter-verified)', () => {
       'if (g) return true;',
       'guest active-tab predicate'
     ],
-    [
-      'mainSrc',
-      /revealTabInactive:\s*\(wcId\)\s*=>\s*revealGate\.tabInactive\(wcId\),\n\s*\/\/ Squawk|revealTabInactive:\s*\(wcId\)\s*=>\s*revealGate\.tabInactive\(wcId\),/,
-      '',
-      'main tabInactive'
-    ],
+    ['mainSrc', /revealTabInactive:\s*composedTabInactive,/, '', 'main tabInactive'],
     ['wiringSrc', /handleRevealInputEvent\(\{/, 'void ({', 'guest shared call'],
     ['wiringSrc', /\n\s*injectedInput,\n\s*win:/, '\n win:', 'guest injectedInput arg'],
     ['wiringSrc', /windowInput:\s*revealWindowInput/, 'windowInput: () => {}', 'guest gate arg'],

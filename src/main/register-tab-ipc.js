@@ -15,6 +15,7 @@ const {
   ownLocalPdfDocumentFor
 } = require('./tab-entry-url');
 const { validateTabCreate } = require('./tab-create-validate');
+const { createLocalPdfTab } = require('./local-pdf-tab');
 
 /**
  * Mission 20 Flight 1 (DD1/AC7), widened Flight 3 Leg 2 (DD1): the ONE
@@ -199,6 +200,8 @@ function registerTabIpc(deps) {
     // `goldfinch-file` handler for one partition. Both optional: absent -> a local-PDF create is refused.
     localPdfStore,
     makeLocalPdfHandler,
+    // Mission 27 F1: the ONE partition-in-use predicate (`partition-in-use.js`); create and re-arm refuse on it.
+    isPartitionInUse,
     schedule: setTimeout,
     cancelScheduled: clearTimeout,
     // Leg 1 (capture-hold-safety): a GETTER CLOSURE (`() => _vaultHuman` in
@@ -212,6 +215,9 @@ function registerTabIpc(deps) {
     // Fix 1 of leg `hat-and-alignment`: the reveal gate's `tabInactive(wcId)`, handed to every
     // `onTabLeftFront` site (a native confirmation never outlives its tab being in front).
     revealTabInactive,
+    // Mission 27 Flight 1 (leg `will-prevent-unload`): the unload guard (`unload-guard.js`). The operator's
+    // `tab-navigate` navigation verbs note themselves with it; optional: absent -> today's behaviour.
+    unloadGuard,
     // Squawk 0073: arms the continuous session-snapshot debounce (built + owned in
     // main.js) — called from every site below that changes tab topology or the
     // active-tab flag, so the on-disk snapshot tracks live browsing instead of only
@@ -221,6 +227,16 @@ function registerTabIpc(deps) {
     scheduleSnapshot,
     logger
   } = deps;
+
+  // Mission 27 F1 (leg `local-pdf-tab-extraction`): the local-PDF create branch and the history re-arm.
+  // Constructed after the deps are destructured; every dep is a value already in hand (no late binding).
+  const localPdfTab = createLocalPdfTab({
+    localPdfStore,
+    makeLocalPdfHandler,
+    isPartitionInUse,
+    ownLocalPdfDocumentFor,
+    logger
+  });
 
   // Mission 23 Flight 1 (`ipc-gate-complete`): every channel below registers through the gate
   // (`gate.chrome` / `gate.owningChrome` / `gate.tabGuest`), which states WHO may call it and
@@ -236,25 +252,6 @@ function registerTabIpc(deps) {
   // ---------------------------------------------------------------------------
   // Tab view IPC handlers (Flight 3, Leg 1 — web tab lifecycle via WebContentsView)
   // ---------------------------------------------------------------------------
-
-  /**
-   * Mission 26 Flight 2 (leg `local-pdf-open`): is any live tab or popup, in any window, already running in
-   * this session partition?
-   * @param {string | undefined} partition
-   * @returns {boolean}
-   */
-  function isPartitionInUse(partition) {
-    for (const record of registry.records()) {
-      for (const entry of record.tabViews.values()) {
-        if (entry.partition === partition) return true;
-      }
-      const popups = popupRegistry?.listForRecord?.(record) || [];
-      for (const popup of popups) {
-        if (popup.partition === partition) return true;
-      }
-    }
-    return false;
-  }
 
   gate.chrome.handle(
     'tab-create',
@@ -328,15 +325,10 @@ function registerTabIpc(deps) {
       // window teardown returns null instead of crashing main).
       const rec = gate.requireChrome(event);
       if (!rec) return null;
-      // Mission 26 Flight 2 (leg `local-pdf-open`, DD2): a local PDF needs a burner nobody else is using, so
-      // its token's handler is the only thing on that session. The chrome mints a fresh burner for it; main
-      // refuses one any live tab or popup already runs in (this needs the registry, so it is here and not in
-      // the pure validator). The handle is taken with the SAME window id the peek used.
+      // Mission 26 Flight 2 (leg `local-pdf-open`, DD2): see `local-pdf-tab.js` `takeForCreate`.
       let localPdfFile = null;
       if (localPdf) {
-        if (!localPdfStore || typeof makeLocalPdfHandler !== 'function') return null;
-        if (isPartitionInUse(partition)) return null;
-        localPdfFile = localPdfStore.takeHandle(localPdf.handle, rec.win.id);
+        localPdfFile = localPdfTab.takeForCreate({ localPdf, partition, winId: rec.win.id });
         if (!localPdfFile) return null;
       }
       const view = new WebContentsView({ webPreferences: webPreferencesObj });
@@ -351,30 +343,12 @@ function registerTabIpc(deps) {
         view.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
       }
       if (!trusted) noteSessionPartition?.(view.webContents.session, partition);
-      // Mission 26 Flight 2 (leg `local-pdf-open`, DD1): mint the token, bind it to THIS contents and its
-      // partition, and install the `goldfinch-file` handler on THIS session only - before the view is
-      // attached or loads anything. A second `handle` of one scheme on a session throws, so the install
-      // checks first and is wrapped; ANY failure refuses the create and destroys the view (no half-built tab).
+      // Mission 26 Flight 2 (leg `local-pdf-open`, DD1): see `local-pdf-tab.js` `installForView` (a failure
+      // destroys the view and refuses the create).
       let localPdfEntry = null;
       if (localPdfFile) {
-        const token = localPdfStore.mintToken(localPdfFile.path, localPdfFile.fileName);
-        try {
-          if (!token || !localPdfStore.bind(token, view.webContents.id, partition)) throw new Error('bind');
-          const session = view.webContents.session;
-          if (session.protocol.isProtocolHandled('goldfinch-file')) throw new Error('already handled');
-          session.protocol.handle('goldfinch-file', makeLocalPdfHandler(partition));
-        } catch (err) {
-          logger.warn('[tab-create] local PDF handler refused:', err && (err.message || err));
-          if (token) localPdfStore.revoke(token);
-          if (!view.webContents.isDestroyed()) view.webContents.destroy();
-          return null;
-        }
-        localPdfEntry = {
-          displayPath: localPdfFile.displayPath,
-          fileName: localPdfFile.fileName,
-          token,
-          address: `goldfinch-file://${token}/${encodeURIComponent(localPdfFile.fileName)}`
-        };
+        localPdfEntry = localPdfTab.installForView(view, localPdfFile, partition);
+        if (!localPdfEntry) return null;
       }
       rec.win.contentView.addChildView(view);
       // Sortie 06 Leg 1 (AC13): the new guest's attach is a guest add - re-raise a visible save
@@ -1324,54 +1298,22 @@ function registerTabIpc(deps) {
     }
   }
 
-  // Leg `local-pdf-history-rearm`: the ONE place a suspended local-PDF token is turned back on. Runs inside
-  // main's handling of the chrome's own Back / Forward / Reload, BEFORE the call. `direction` 0 (reload) reads
-  // the current entry only; -1 (Back) / +1 (Forward) scan EVERY entry below / above the active index, because
-  // Chromium's history-manipulation intervention can skip activation-less entries and land further than one
-  // step away (FD ruling after the live smoke's skipped-entry row). Re-arms only a token this tab itself once
-  // served, bound to this exact contents, whose rebuilt address equals that entry's. Each entry read is in its
-  // own `try` (a throwing entry is skipped and the scan and the verb continue). Re-arming a token the step then
-  // does not land on is safe: the sweep at `did-navigate` / `did-navigate-in-page` / `did-fail-load` /
-  // `did-stop-loading` (guest-wiring.js) suspends it again.
-  function rearmLocalPdfFor(wc, wcId, owner, direction) {
-    if (!localPdfStore) return;
-    let entry;
-    let history;
-    let active;
-    let length;
-    try {
-      entry = owner.tabViews.get(wcId);
-      if (!entry || !(entry.localPdfSeen instanceof Map) || entry.localPdfSeen.size === 0) return;
-      history = wc.navigationHistory;
-      active = history.getActiveIndex();
-      length = history.length();
-      if (!Number.isInteger(active) || !Number.isInteger(length)) return;
-    } catch {
-      return;
-    }
-    const indexes = [];
-    if (direction === 0) indexes.push(active);
-    else if (direction < 0) for (let i = active - 1; i >= 0; i--) indexes.push(i);
-    else for (let i = active + 1; i < length; i++) indexes.push(i);
-    for (const index of indexes) {
-      try {
-        if (index < 0 || index >= length) continue;
-        const target = history.getEntryAtIndex(index);
-        const doc = ownLocalPdfDocumentFor(entry, target && target.url, localPdfStore, wcId);
-        if (doc) localPdfStore.rearm(doc.token, wcId);
-      } catch {
-        // skip this entry
-      }
-    }
-  }
-
-  gate.owningChrome.on('tab-navigate', wcIdOfPayload, (event, payload) => {
-    const { wcId, verb, args } = /** @type {any} */ (payload || {});
-    // Leg 2 (F3 DD2, AC1): owning-chrome check ahead of the existing contents lookup.
-    const owner = gate.ownsTab(event, wcId);
-    if (!owner) return;
-    const wc = getTabContents(wcId);
-    if (!wc || wc.isDestroyed()) return;
+  // The `tab-navigate` verb body, lifted so the unload guard's REPLAY re-enters exactly this path (same safety
+  // checks, operator-navigation mark, local-PDF re-arm, recorded-credential restore). Mission 27 F1: each
+  // navigation verb notes itself with the unload guard BEFORE its Electron call, so a `beforeunload` guard
+  // that cancels the attempt raises the operator's Leave/Stay dialog instead of cancelling silently.
+  function runNavigateVerb(owner, wcId, wc, verb, args) {
+    /** The guard's replay: main's own continuation after a Leave, NOT a new IPC (so not re-gated); re-resolves
+     *  owner and contents by `wcId` (the tab may have moved windows). A credential restore is recomputed from
+     *  the original `args`; it only applies while the tab shows the load-failure panel, and that document is
+     *  Chromium's error page, which has no `beforeunload`, so a replay never follows a credential restore. */
+    const note = () =>
+      unloadGuard?.noteOperatorVerb(wcId, () => {
+        const o = registry.getWindowForGuest(wcId);
+        const w = getTabContents(wcId);
+        if (!o || !w || w.isDestroyed()) return;
+        runNavigateVerb(o, wcId, w, verb, args);
+      });
     if (verb === 'loadURL' && args && args[0]) {
       // Leg 2 (F3 DD2, AC3) — HIGH regression guard: the gate is BRANCHED on the
       // target tab's trust, never unconditional isSafeTabUrl. openSiteSettingsTab
@@ -1409,31 +1351,37 @@ function registerTabIpc(deps) {
         const chromeWc = owner.chromeView.webContents;
         entry.chromeNavPending = !chromeWc.isDestroyed() && chromeWc.isFocused();
       }
+      note();
       wc.loadURL(target).catch((err) => {
         logger.warn('[tab-navigate] loadURL rejected:', err && (err.code || err.message || err));
       });
     } else if (verb === 'reload') {
+      note();
       downloadMarkers?.markOperatorNavigation(wcId);
-      rearmLocalPdfFor(wc, wcId, owner, 0);
+      localPdfTab.rearmFor(wc, wcId, owner, 0);
       // Edge case (leg 2 Edge Cases): a guest that crashed before its first
       // commit has an empty history — `wc.reload()` is a no-op there, so fall
       // back to loading the entry's own effective URL (acceptable variation).
       reloadOrLoadEffective(wc, wcId, owner, 'reload', () => wc.reload());
     } else if (verb === 'reloadIgnoringCache') {
+      note();
       downloadMarkers?.markOperatorNavigation(wcId);
-      rearmLocalPdfFor(wc, wcId, owner, 0);
+      localPdfTab.rearmFor(wc, wcId, owner, 0);
       // Sortie 03 DD4: hard reload — mirrors `reload` (incl. the empty-history
       // loadURL fallback) but bypasses the HTTP cache. Reads no `args`.
       reloadOrLoadEffective(wc, wcId, owner, 'hard-reload', () => wc.reloadIgnoringCache());
     } else if (verb === 'stop') {
+      unloadGuard?.clearPending(wcId);
       wc.stop();
     } else if (verb === 'goBack') {
+      note();
       downloadMarkers?.markOperatorNavigation(wcId);
-      rearmLocalPdfFor(wc, wcId, owner, -1);
+      localPdfTab.rearmFor(wc, wcId, owner, -1);
       wc.navigationHistory.goBack();
     } else if (verb === 'goForward') {
+      note();
       downloadMarkers?.markOperatorNavigation(wcId);
-      rearmLocalPdfFor(wc, wcId, owner, 1);
+      localPdfTab.rearmFor(wc, wcId, owner, 1);
       wc.navigationHistory.goForward();
     } else if (verb === 'kill-reload') {
       // Mission 20 Flight 3 Leg 2 (DD3): the hang bar's Kill-and-reload.
@@ -1449,6 +1397,16 @@ function registerTabIpc(deps) {
       entry.killRequested = true;
       wc.forcefullyCrashRenderer();
     }
+  }
+
+  gate.owningChrome.on('tab-navigate', wcIdOfPayload, (event, payload) => {
+    const { wcId, verb, args } = /** @type {any} */ (payload || {});
+    // Leg 2 (F3 DD2, AC1): owning-chrome check ahead of the existing contents lookup.
+    const owner = gate.ownsTab(event, wcId);
+    if (!owner) return;
+    const wc = getTabContents(wcId);
+    if (!wc || wc.isDestroyed()) return;
+    runNavigateVerb(owner, wcId, wc, verb, args);
   });
 
   // Focus-entry gesture (M17 Flight 1 Leg 1, DD2/DD4/AC4): the renderer-invocable

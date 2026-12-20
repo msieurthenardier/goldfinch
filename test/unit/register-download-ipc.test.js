@@ -7,6 +7,8 @@ const { registerDownloadIpc } = require('../../src/main/register-download-ipc');
 const fsReal = require('node:fs');
 const { eventFrom, makeTestGate } = require('../helpers/ipc-gate-fixture');
 const { partitionFromStoragePath } = require('../../src/main/jar-data-helpers');
+const downloadsPayload = require('../../src/main/downloads-payload');
+const { planRetry } = require('../../src/main/download-retry');
 const { makeTestRevealGate } = require('../helpers/reveal-gate-fixture');
 
 function makeHarness(opts = {}) {
@@ -45,12 +47,17 @@ function makeHarness(opts = {}) {
   const jarList = opts.jars || [{ id: 'work', partition: 'persist:container:work' }];
   const liveBurners = new Set(opts.liveBurners || []);
   const registerArgs = [];
+  const registered = [];
   const sessionRequests = [];
   // A REAL reveal gate (never a stub): by default nothing makes it apply, so opens behave as before.
   const rg = opts.rg || makeTestRevealGate();
   const manager = {
-    listAll: () => [record, partialRecord, cancelledRecord, ...extraRecords],
-    register: () => 1,
+    listAll: () => [record, partialRecord, cancelledRecord, ...extraRecords, ...registered],
+    register: (rec) => {
+      if (!opts.realBuilders) return 1;
+      registered.push({ ...rec, id: 100 + registered.length, state: 'completed' });
+      return 100 + registered.length - 1;
+    },
     update: (...args) => events.push(['update', ...args]),
     finalize: (...args) => events.push(['finalize', ...args]),
     remove: (id) => events.push(['remove', id]),
@@ -94,12 +101,21 @@ function makeHarness(opts = {}) {
     },
     getDownloadsPath: () => '/downloads',
     getDownloadsManager: () => manager,
-    buildRegisterRecord: (_item, meta) => {
-      registerArgs.push(meta);
-      return {};
-    },
-    buildProgressPayload: (_item, meta) => ({ ...meta, received: 1, total: 2, paused: false }),
-    buildDonePayload: (_item, meta) => ({ ...meta, savePath: '/trusted/file' }),
+    buildRegisterRecord: opts.realBuilders
+      ? (item, meta) => {
+          registerArgs.push(meta);
+          return downloadsPayload.buildRegisterRecord(item, meta);
+        }
+      : (_item, meta) => {
+          registerArgs.push(meta);
+          return {};
+        },
+    buildProgressPayload: opts.realBuilders
+      ? downloadsPayload.buildProgressPayload
+      : (_item, meta) => ({ ...meta, received: 1, total: 2, paused: false }),
+    buildDonePayload: opts.realBuilders
+      ? downloadsPayload.buildDonePayload
+      : (_item, meta) => ({ ...meta, savePath: '/trusted/file' }),
     broadcast: (channel, payload) => events.push(['broadcast', channel, payload]),
     registerInternalHandler: (_ipc, channel, fn) => internal.set(channel, fn),
     sessionFromPartition: (partition) => {
@@ -1429,4 +1445,48 @@ test('source pin: the diverted loadURL( is reached only after an isSafeTabUrl( c
   assert.equal(/isSafeTabUrl\(chain0\)/.test(mutatedFn), false);
   // exactly one loadURL in the registrar, and it is that one
   assert.equal((src.match(/\.loadURL\(/g) || []).length, 1);
+});
+
+test('a download of a goldfinch-file address records and broadcasts the fixed string, never the token', async () => {
+  const h = makeHarness({ realBuilders: true });
+  const sess = fakeSession();
+  h.wireDownloadHandler(sess);
+  const token = 'ab'.repeat(24);
+  const addr = `goldfinch-file://${token}/doc.pdf`;
+  const handlers = {};
+  const item = {
+    getURL: () => addr,
+    getURLChain: () => [addr],
+    getFilename: () => 'doc.pdf',
+    setSavePath() {},
+    getSavePath: () => '/downloads/doc.pdf',
+    getMimeType: () => 'application/pdf',
+    getState: () => 'progressing',
+    isPaused: () => false,
+    getReceivedBytes: () => 1,
+    getTotalBytes: () => 2,
+    on: (name, fn) => (handlers[name] = fn),
+    once: (name, fn) => (handlers[name] = fn)
+  };
+  sess.listeners.get('will-download')({}, item, { id: 9 });
+  handlers.updated({}, 'progressing');
+  handlers.done({}, 'completed');
+  const rows = await h.internal.get('internal-downloads-list')({});
+  const all = JSON.stringify([h.registerArgs, h.events, rows]);
+  assert.doesNotMatch(all, new RegExp(token));
+  assert.doesNotMatch(all, /ab{4}/);
+  assert.equal(h.registerArgs[0].url, 'goldfinch-file:');
+  const broadcasts = h.events.filter((e) => e[0] === 'broadcast');
+  assert.equal(broadcasts.length, 2);
+  for (const b of broadcasts) {
+    assert.equal(b[2].url, 'goldfinch-file:');
+    assert.equal(b[2].filename, 'doc.pdf');
+  }
+  const row = rows.find((r) => r.id >= 100);
+  assert.equal(row.url, 'goldfinch-file:');
+  assert.equal(row.filename, 'doc.pdf');
+  // Retry for such a record is refused as an unsupported address.
+  const plan = planRetry({ ...row, partition: 'burner:1' }, { isJarPartition: () => true, isBurnerLive: () => true });
+  assert.equal(plan.ok, false);
+  assert.equal(plan.reason, 'unsupported-url');
 });

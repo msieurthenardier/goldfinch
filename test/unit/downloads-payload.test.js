@@ -12,6 +12,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
+  recordUrlFor,
   displayFilename,
   buildRegisterRecord,
   buildProgressPayload,
@@ -179,4 +180,19 @@ test('buildRegisterRecord carries a known partition and omits the key when there
     const rec = buildRegisterRecord(item, { url: 'https://e/x', startTime: 5, partition: none });
     assert.equal('partition' in rec, false, `partition ${String(none)}`);
   }
+});
+
+test('recordUrlFor hides a goldfinch-file token and leaves everything else alone', () => {
+  const token = 'ab'.repeat(24);
+  assert.equal(recordUrlFor(`goldfinch-file://${token}/a.pdf`), 'goldfinch-file:');
+  assert.equal(recordUrlFor(`GOLDFINCH-FILE://${token}/a.pdf`), 'goldfinch-file:');
+  assert.equal(recordUrlFor('https://x/a.pdf'), 'https://x/a.pdf');
+  assert.equal(recordUrlFor('blob:https://x/1'), 'blob:https://x/1');
+  assert.equal(recordUrlFor('data:image/png;base64,AA'), 'data:image/png;base64,AA');
+  assert.equal(recordUrlFor('goldfinch-filex://a/b'), 'goldfinch-filex://a/b');
+  assert.equal(recordUrlFor('xgoldfinch-file://a/b'), 'xgoldfinch-file://a/b');
+  const o = {};
+  assert.equal(recordUrlFor(o), o);
+  assert.equal(recordUrlFor(undefined), undefined);
+  assert.equal(recordUrlFor(5), 5);
 });

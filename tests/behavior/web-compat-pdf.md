@@ -3,7 +3,7 @@
 **Slug**: `web-compat-pdf`
 **Status**: active
 **Created**: 2026-07-27
-**Last Run**: 2026-12-19-17-47-04 (pass, 18/18, live, on Electron 45.8.2 / Chrome 156.0.8078.159: the 45.6.0 → 45.8.2 bump's re-run, squawk 0252; [run log](web-compat-pdf/runs/2026-12-19-17-47-04.md)). Earlier: 2026-12-17-14-32-10 (pass, 18/18, first run in its Mission 26 form; the Validator's recommended amendments are in that run log); 2026-10-06-13-24-48 (pass, 6/6, pre-Mission 26 form).
+**Last Run**: 2026-12-20-00-17-41 (pass, 18/18, on Electron 45.8.2: Mission 27 Flight 1 acceptance; [run log](web-compat-pdf/runs/2026-12-20-00-17-41.md)). Earlier: 2026-12-19-17-47-04 (pass, 18/18, the 45.8.2 bump re-run, squawk 0252); 2026-12-17-14-32-10 (pass, 18/18, first run in its Mission 26 form); 2026-10-06-13-24-48 (pass, 6/6, pre-Mission 26 form).
 
 ## Intent
 

@@ -41,6 +41,21 @@ function displayFilename(acc) {
 }
 
 /**
+ * The address a download RECORD or broadcast carries. A `goldfinch-file:` address holds a live local-PDF
+ * token (the viewer's own Save downloads the tab's own address), so it is stored and sent as the fixed
+ * string `goldfinch-file:`; any other string, and any non-string, is returned unchanged.
+ * @template T
+ * @param {T} url
+ * @returns {T | string}
+ */
+function recordUrlFor(url) {
+  if (typeof url !== 'string') return url;
+  const colon = url.indexOf(':');
+  if (colon !== -1 && url.slice(0, colon).toLowerCase() === 'goldfinch-file') return 'goldfinch-file:';
+  return url;
+}
+
+/**
  * The manager.register({ url, filename, savePath, mime, startTime, partition }) arg shape.
  * `partition` (the session the download came from) is present only when known; the browser's own
  * session records none.
@@ -90,4 +105,4 @@ function buildDonePayload(acc, { id, url, state }) {
   return { id, url, filename: displayFilename(acc), state, savePath };
 }
 
-module.exports = { displayFilename, buildRegisterRecord, buildProgressPayload, buildDonePayload };
+module.exports = { recordUrlFor, displayFilename, buildRegisterRecord, buildProgressPayload, buildDonePayload };

@@ -257,3 +257,47 @@ test('an fs that throws anywhere answers 404 and closes the descriptor', async (
   assert.equal(res.status, 404);
   assert.equal(closed, 1);
 });
+
+test('serve-time refusal: another contents in the partition answers 404 with no body and opens nothing', async () => {
+  const store = createLocalPdfStore();
+  const token = store.mintToken(real, 'real.pdf');
+  store.bind(token, 7, PART);
+  const rec = recordingFs();
+  let opens = 0;
+  const countingFs = { ...rec.fs, openSync: (...a) => (opens++, rec.fs.openSync(...a)) };
+  let crowded = true;
+  const calls = [];
+  const handler = createLocalPdfHandler({
+    fs: countingFs,
+    store,
+    partition: PART,
+    wcId: 7,
+    isPartitionInUse: (p, o) => (calls.push([p, o]), crowded)
+  });
+  const url = `goldfinch-file://${token}/real.pdf`;
+  const refused = await handler(new Request(url));
+  assert.equal(refused.status, 404);
+  assert.equal(await refused.text(), '');
+  assert.equal(opens, 0, 'no fs call');
+  assert.deepEqual(calls[0], [PART, { exceptWcId: 7 }]);
+  crowded = false;
+  const ok = await handler(new Request(url));
+  assert.equal(ok.status, 200);
+  await ok.arrayBuffer();
+  // a wrong-shape or unknown token never asks the predicate
+  calls.length = 0;
+  await handler(new Request('goldfinch-file://abc/real.pdf'));
+  await handler(new Request(`goldfinch-file://${'0'.repeat(48)}/real.pdf`));
+  assert.deepEqual(calls, []);
+  // a throwing predicate is a 404
+  const thrower = createLocalPdfHandler({
+    fs: countingFs,
+    store,
+    partition: PART,
+    wcId: 7,
+    isPartitionInUse: () => {
+      throw new Error('x');
+    }
+  });
+  assert.equal((await thrower(new Request(url))).status, 404);
+});

@@ -177,6 +177,8 @@ function createGuestWiring(deps) {
     // Mission 26 Flight 2 (leg `local-pdf-open`): the local-PDF handle/token store. A local-PDF tab's token is
     // suspended when the tab leaves its address (re-armed only by the chrome's own history verb) and deleted when its contents is destroyed. Optional: absent -> nothing.
     localPdfStore,
+    // Mission 27 Flight 1 (leg `will-prevent-unload`): the unload guard; optional (absent -> no listener).
+    unloadGuard,
     logger
   } = deps;
 
@@ -1133,6 +1135,39 @@ function createGuestWiring(deps) {
         sendToChrome('tab-loading', { wcId, loading: false });
       })
     );
+
+    // Mission 27 Flight 1 (leg `will-prevent-unload`): the ONE `will-prevent-unload` listener in `src/main/**`
+    // (source-scan pinned), on tab web guests only (never internal tabs, never popups). With no listener a
+    // page's `beforeunload` guard cancels main's navigation silently; `unloadGuard` decides, from who noted
+    // the verb, whether to `preventDefault` (proceed) or to leave the attempt cancelled (the operator's own
+    // verb then gets an async Leave/Stay dialog and a replay). When it does not proceed the local-PDF sweep
+    // runs (a cancelled attempt must not leave a re-armed token live). Wrapped: a throw would abort the event.
+    // The pending record clears at the attempt's own settle events (all fire AFTER this listener) and at
+    // destroy; an open dialog is aborted by the guard's own `watch`, never by these.
+    if (unloadGuard && !isInternalContents(wc)) {
+      wc.on('will-prevent-unload', (event) => {
+        try {
+          const decision = unloadGuard.onWillPreventUnload(event, {
+            wcId,
+            sender: wc,
+            win: registry.getWindowForGuest(wcId)?.win,
+            url: wc.getURL()
+          });
+          if (decision !== 'proceed-automation' && decision !== 'proceed-bypass') {
+            suspendLocalPdfsExceptCurrent(resolveEntry());
+          }
+        } catch {
+          // never let a throw escape the event
+        }
+      });
+      wc.on('did-navigate', () => unloadGuard.settled(wcId));
+      wc.on('did-navigate', () => unloadGuard.committed(wcId));
+      wc.on('did-fail-load', (_e, _code, _desc, _url, isMainFrame) => {
+        if (isMainFrame === true) unloadGuard.settled(wcId);
+      });
+      wc.on('did-stop-loading', () => unloadGuard.settled(wcId));
+      wc.once('destroyed', () => unloadGuard.forget(wcId));
+    }
     wc.on(
       'did-finish-load',
       guard(() => {

@@ -143,3 +143,61 @@ test("getHistory: result shape is always exactly { jarId, visits }, visits is th
   assert.equal(res.jarId, 'personal');
   assert.ok(Array.isArray(res.visits));
 });
+
+// ---------------------------------------------------------------------------
+// Mission 27 Flight 1 (leg `will-prevent-unload`, DR2 / A7): through createEngine with a REAL unload guard, an
+// automation goBack / navigate / reload over a `beforeunload`-guarded page proceeds (preventDefault) and
+// raises no dialog.
+// ---------------------------------------------------------------------------
+
+test('unload guard: engine goBack / navigate / reload proceed past a beforeunload guard with no dialog', async () => {
+  const { createUnloadGuard } = require('../../src/main/unload-guard');
+  let dialogs = 0;
+  const guard = createUnloadGuard({
+    showConfirm: () => {
+      dialogs += 1;
+      return new Promise(() => {});
+    },
+    watch: () => () => {},
+    now: () => Date.now(),
+    setTimeout: () => ({}),
+    clearTimeout: () => {},
+    logger: { warn() {} }
+  });
+  const proceeded = [];
+  const attempt = (verb) => {
+    const ev = {
+      prevented: false,
+      preventDefault() {
+        this.prevented = true;
+      }
+    };
+    guard.onWillPreventUnload(ev, { wcId: 31, win: { id: 1 }, url: 'https://page.test/', sender: wc });
+    proceeded.push([verb, ev.prevented]);
+  };
+  const wc = {
+    id: 31,
+    session: { __goldfinchInternal: false },
+    isDestroyed: () => false,
+    loadURL: () => {
+      attempt('navigate');
+      return Promise.resolve();
+    },
+    reload: () => attempt('reload'),
+    reloadIgnoringCache: () => attempt('hard-reload'),
+    navigationHistory: { goBack: () => attempt('goBack'), goForward: () => attempt('goForward') }
+  };
+  Module._cache[electronResolved].exports.webContents.fromId = (id) => (id === 31 ? wc : null);
+  const engine = createEngine(() => null, { noteAutomationVerb: (id) => guard.noteAutomationVerb(id) });
+  await engine.navigate(31, 'https://example.com/');
+  await engine.goBack(31);
+  await engine.goForward(31);
+  await engine.reload(31);
+  assert.deepEqual(proceeded, [
+    ['navigate', true],
+    ['goBack', true],
+    ['goForward', true],
+    ['reload', true]
+  ]);
+  assert.equal(dialogs, 0);
+});

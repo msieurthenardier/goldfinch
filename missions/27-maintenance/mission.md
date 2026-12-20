@@ -1,6 +1,6 @@
 # Mission: Maintenance
 
-**Status**: planning
+**Status**: active
 
 ## Outcome
 
@@ -33,21 +33,21 @@ Operator rulings at report review (2026-12-19):
 
 ## Success Criteria
 
-- [ ] **A page's `beforeunload` guard can no longer silently trap the operator's navigation**:
+- [x] **A page's `beforeunload` guard can no longer silently trap the operator's navigation**:
   - the operator's Back, Forward, Reload and address-bar navigation either proceed or raise one visible Leave/Stay confirmation;
   - automation navigation has a stated, implemented behaviour;
   - a test pins the guest `will-prevent-unload` handling;
   - the Electron-bump re-measure list includes it.
 
   *(Finding #2.)*
-- [ ] **A local-PDF token is never live while another contents shares its partition**:
+- [x] **A local-PDF token is never live while another contents shares its partition**:
   - one partition predicate replaces `isPartitionLive` and `isPartitionInUse`;
   - the re-arm path enforces it;
   - a pin sits beside the `rearm(` source scan.
 
   *(Finding #1.)*
-- [ ] **No local-PDF token reaches the download record**: the viewer's own Save stores no `goldfinch-file://<token>/…` address, and `pdf-open-policy.test.js` pins the `goldfinch-file:` chain → `save`/`not-http`. *(Finding #3.)*
-- [ ] **`register-tab-ipc.js` no longer owns the local-PDF create branch and re-arm**: they live in `local-pdf-tab.js`, with no behaviour change and every pin intact. *(Finding #30.)*
+- [x] **No local-PDF token reaches the download record**: the viewer's own Save stores no `goldfinch-file://<token>/…` address, and `pdf-open-policy.test.js` pins the `goldfinch-file:` chain → `save`/`not-http`. *(Finding #3.)*
+- [x] **`register-tab-ipc.js` no longer owns the local-PDF create branch and re-arm**: they live in `local-pdf-tab.js`, with no behaviour change and every pin intact. *(Finding #30.)*
 - [ ] **CLAUDE.md is at or under its new byte budget (target ≤ 70 KB)**:
   - no line over 1.5 KB;
   - a unit test pins the budget;
@@ -82,17 +82,17 @@ Operator rulings at report review (2026-12-19):
 
 ## Open Questions
 
-- [ ] **Automation and `beforeunload` (Flight 1):** when an MCP `navigate`/`goBack`/`reload` meets a guard, should it raise the operator's dialog, proceed, or refuse with a reason? The reveal gate's lesson applies: live runs that raise real native dialogs need a >60 s timeout and must leave none open. *(Decided at Flight 1 design review.)*
-- [ ] **Re-arm vs popup (Flight 1):** refuse the re-arm while another contents shares the partition (Back shows the 404), or deny the popup allow path for an opener whose tab has a non-empty `localPdfSeen`, or both.
+- [x] **Automation and `beforeunload` (Flight 1):** when an MCP `navigate`/`goBack`/`reload` meets a guard, should it raise the operator's dialog, proceed, or refuse with a reason? The reveal gate's lesson applies: live runs that raise real native dialogs need a >60 s timeout and must leave none open. *(Decided at Flight 1 design review.)* **Resolved (Flight 1, DR2):** automation proceeds past a guard; no dialog.
+- [x] **Re-arm vs popup (Flight 1):** refuse the re-arm while another contents shares the partition (Back shows the 404), or deny the popup allow path for an opener whose tab has a non-empty `localPdfSeen`, or both. **Resolved (Flight 1, PR1):** refuse at re-arm and at serve; the popup stays allowed.
 - [ ] **What stays in CLAUDE.md (Flight 2):** the boundary between invariant (stays) and reference (moves), and the byte-budget number.
 
 ## Known Issues
 
-- [ ] The CLAUDE.md sentence "(a `beforeunload` prompt holds that open)" is wrong: no prompt appears. The residual it describes was measured and closed by the existing `did-stop-loading` sweep (finding #71). Corrected in Flight 1 or Flight 2, whichever touches the text first. Discovered at maintenance; affects CLAUDE.md *Local PDFs*.
+- [x] The CLAUDE.md sentence "(a `beforeunload` prompt holds that open)" is wrong: no prompt appears. The residual it describes was measured and closed by the existing `did-stop-loading` sweep (finding #71). Corrected in Flight 1 or Flight 2, whichever touches the text first. Discovered at maintenance; affects CLAUDE.md *Local PDFs*. **Corrected in Flight 1.**
 
 ## Flights
 
 > **Note:** These are tentative suggestions, not commitments. Flights are planned and created one at a time as work progresses. This list will evolve based on discoveries during implementation.
 
-- [ ] Flight 1: [Navigation and local-PDF hardening](flights/01-navigation-and-local-pdf-hardening/flight.md): guest `will-prevent-unload` handling; one partition predicate enforced at re-arm; no token in download records; `local-pdf-tab.js` extraction.
+- [x] Flight 1: [Navigation and local-PDF hardening](flights/01-navigation-and-local-pdf-hardening/flight.md): guest `will-prevent-unload` handling; one partition predicate enforced at re-arm; no token in download records; `local-pdf-tab.js` extraction.
 - [ ] Flight 2: [CLAUDE.md slimming](flights/02-claude-md-slimming/flight.md): move reference text to `docs/` (local PDFs, download policy, Electron-bump checklist), strip provenance, add the sortie 11/12 rules, pin a byte budget.

@@ -11,6 +11,7 @@ const {
 } = require('../../src/main/register-tab-ipc');
 const { eventFrom, makeTestGate } = require('../helpers/ipc-gate-fixture');
 const { createLocalPdfStore } = require('../../src/main/local-pdf-store');
+const { createPartitionInUse } = require('../../src/main/partition-in-use');
 
 class FakeIpc {
   constructor() {
@@ -348,6 +349,8 @@ function setup(extraDeps = {}) {
     broadcastMoveTargetsChanged: () => log.push(['broadcast-targets']),
     getTabContents: (id) => webContents.fromId(id),
     popupRegistry,
+    // Mission 27 F1: the REAL one predicate over this fixture's registry and popup fake.
+    isPartitionInUse: createPartitionInUse({ registry, popupRegistry }),
     // Leg `downloads`: records which partition a tab's session belongs to.
     noteSessionPartition: (ses, partition) => log.push(['note-partition', ses, partition]),
     // Sortie 06 Leg 1: lazy vault-human getter - records the capture drops.
@@ -3507,8 +3510,8 @@ test('AC 9: tab-navigate refuses a raw path for a web tab (isSafeTabUrl), so the
 // THROUGH the real registered `tab-navigate` handler and a real gate; nothing else does.
 // ---------------------------------------------------------------------------
 
-async function rearmTab() {
-  const t = setupLocalPdf();
+async function rearmTab(extra = {}) {
+  const t = setupLocalPdf(extra);
   const wcId = await t.create(lpPayload(t.handle));
   const entry = t.rec.tabViews.get(wcId);
   const { token, address } = entry.localPdf;
@@ -3665,6 +3668,144 @@ test('local-PDF re-arm: Back and Forward scan every earlier / later entry (skipp
     }
   });
   t.store.suspend(t.token);
+  t.verb('goBack');
+  assert.deepEqual(t.order, ['rearm', 'goBack']);
+  assert.equal(t.store.stateOf(t.token, t.wcId), 'live');
+});
+
+// ---------------------------------------------------------------------------
+// Mission 27 Flight 1 (leg `will-prevent-unload`, AC3 / A7): the REAL `tab-navigate` handler with a REAL
+// unload guard. The fake contents plays the page's `beforeunload` guard: each navigation attempt calls the
+// guard's `onWillPreventUnload` synchronously (what the one listener in guest-wiring.js does) and the
+// attempt only "proceeds" when the guard called `preventDefault`.
+// ---------------------------------------------------------------------------
+
+function setupUnload({ answer = 1 } = {}) {
+  const { createUnloadGuard } = require('../../src/main/unload-guard');
+  const marks = [];
+  const dialogs = [];
+  const guard = createUnloadGuard({
+    showConfirm: (win, options) => {
+      dialogs.push({ win, options });
+      return Promise.resolve({ response: answer });
+    },
+    watch: () => () => {},
+    now: () => Date.now(),
+    setTimeout: () => ({}),
+    clearTimeout: () => {},
+    logger: { warn() {} }
+  });
+  const h = setup({
+    unloadGuard: guard,
+    downloadMarkers: { markOperatorNavigation: (id) => marks.push(id) }
+  });
+  const rec = h.makeRecord(1);
+  const view = h.addTab(rec, 101);
+  const wc = view.webContents;
+  const attempts = [];
+  const attempt = (verb) => {
+    const ev = {
+      prevented: false,
+      preventDefault() {
+        this.prevented = true;
+      }
+    };
+    guard.onWillPreventUnload(ev, { wcId: 101, win: rec.win, url: wc.url, sender: wc });
+    attempts.push({ verb, proceeded: ev.prevented });
+  };
+  wc.navigationHistory.goBack = () => attempt('goBack');
+  wc.navigationHistory.goForward = () => attempt('goForward');
+  wc.loadURL = (url) => {
+    attempt('loadURL');
+    h.log.push(['load', 101, url]);
+    return Promise.resolve();
+  };
+  wc.reload = () => attempt('reload');
+  wc.reloadIgnoringCache = () => attempt('reloadIgnoringCache');
+  const send = (verb, args) => h.ipcMain.send('tab-navigate', rec.chromeView.webContents, { wcId: 101, verb, args });
+  return { h, rec, wc, guard, marks, dialogs, attempts, send };
+}
+const flush = () => new Promise((r) => setImmediate(r));
+
+for (const [verb, args] of [
+  ['goBack'],
+  ['goForward'],
+  ['reload'],
+  ['reloadIgnoringCache'],
+  ['loadURL', ['https://dest.test/']]
+]) {
+  test(`unload guard: the chrome's ${verb} over a guarded page asks once, and Leave replays it through the same path with preventDefault`, async () => {
+    const t = setupUnload({ answer: 1 });
+    t.send(verb, args);
+    assert.deepEqual(t.attempts, [{ verb, proceeded: false }], 'the first attempt is cancelled as today');
+    assert.equal(t.marks.length, 1);
+    await flush();
+    await flush();
+    assert.equal(t.dialogs.length, 1);
+    assert.equal(t.dialogs[0].win, t.rec.win);
+    assert.equal(t.dialogs[0].options.cancelId, 0);
+    assert.deepEqual(
+      t.attempts,
+      [
+        { verb, proceeded: false },
+        { verb, proceeded: true }
+      ],
+      'the verb ran twice, the second time with preventDefault'
+    );
+    assert.equal(t.marks.length, 2, 'the replay marks the operator navigation again');
+  });
+
+  test(`unload guard: Stay on the chrome's ${verb} does not replay`, async () => {
+    const t = setupUnload({ answer: 0 });
+    t.send(verb, args);
+    await flush();
+    await flush();
+    assert.equal(t.dialogs.length, 1);
+    assert.equal(t.attempts.length, 1);
+  });
+}
+
+test('unload guard: stop clears the pending record; kill-reload does not note', async () => {
+  const t = setupUnload();
+  t.send('goBack');
+  t.send('stop');
+  assert.equal(t.attempts.length, 1);
+  // a page-initiated event after stop is DR3: no record, no dialog
+  const ev = {
+    prevented: false,
+    preventDefault() {
+      this.prevented = true;
+    }
+  };
+  assert.equal(t.guard.onWillPreventUnload(ev, { wcId: 101, win: t.rec.win, url: t.wc.url, sender: t.wc }), 'none');
+  t.send('kill-reload');
+  assert.equal(t.guard.onWillPreventUnload(ev, { wcId: 101, win: t.rec.win, url: t.wc.url, sender: t.wc }), 'none');
+});
+
+test('unload guard: the replay of a loadURL re-runs the safety checks, so a tab that died meanwhile is not navigated', async () => {
+  const t = setupUnload({ answer: 1 });
+  t.send('loadURL', ['https://dest.test/']);
+  t.wc.destroyed = true;
+  await flush();
+  await flush();
+  assert.equal(t.attempts.length, 1);
+});
+
+test('local-PDF re-arm (Mission 27 F1): a popup sharing the burner blocks the re-arm; the verb and the mark still run', async () => {
+  const web = 'https://web.test/page';
+  const downloadMarkers = createMarkersForTabIpc();
+  const t = await rearmTab({ downloadMarkers });
+  t.history([t.address, web], 1);
+  t.store.suspend(t.token);
+  // a popup of the same record in the same burner (the fixture's popup registry feeds the one predicate)
+  t.h.popupEntries.push({ popupWcId: 555, openerWcId: t.wcId, openerRecord: t.rec, partition: 'burner:900' });
+  t.verb('goBack');
+  assert.deepEqual(t.order, ['goBack'], 'verb ran, no rearm');
+  assert.equal(t.store.stateOf(t.token, t.wcId), 'suspended');
+  assert.equal(downloadMarkers.hasOperatorNavigation(t.wcId), true, 'the mark still ran');
+  // popup gone: the same Back re-arms
+  t.h.popupEntries.length = 0;
+  t.order.length = 0;
   t.verb('goBack');
   assert.deepEqual(t.order, ['rearm', 'goBack']);
   assert.equal(t.store.stateOf(t.token, t.wcId), 'live');
