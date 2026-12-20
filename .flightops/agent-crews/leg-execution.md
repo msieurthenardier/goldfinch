@@ -131,6 +131,9 @@ action: implement
 Read leg artifact. Update leg status to in-flight. Implement to acceptance criteria.
 Run tests with a timeout flag appropriate to this project's test runner — fail fast,
 do not wait indefinitely for hanging tests. If a test hangs, isolate and fix it.
+Before driving the running app, read `docs/dev-testing.md` -> *Internal-page dev loop*
+and `.flightops/agent-crews/behavior-tests-execution.md` -> *Reaching internal pages*
+(stale modules on reload; `openTab` refuses `goldfinch://`).
 Update flight log with outcomes. Propagate changes to artifacts (flight, mission, leg),
 CLAUDE.md, README, and other project documentation as needed. When done, update leg
 status to landed and report what you implemented and how you verified it. Do not
