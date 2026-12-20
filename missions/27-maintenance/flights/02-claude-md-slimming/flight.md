@@ -1,6 +1,6 @@
 # Flight: CLAUDE.md Slimming
 
-**Status**: landed
+**Status**: completed
 **Mission**: [Maintenance](../../mission.md)
 
 ## Contributing to Criteria
