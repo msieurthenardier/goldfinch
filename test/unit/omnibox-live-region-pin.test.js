@@ -23,7 +23,7 @@ const contextJs = fs.readFileSync(path.join(repoRoot, 'src', 'renderer', 'chrome
 const rendererJs = fs.readFileSync(path.join(repoRoot, 'src', 'renderer', 'renderer.js'), 'utf8');
 
 test('index.html: #suggest-status is a polite status live region, sr-only (DD12)', () => {
-  // Wrap-insensitive (regex-target idiom, CLAUDE.md "Patterns"): a Prettier re-wrap of
+  // Wrap-insensitive (regex-target idiom, docs/architecture.md "Patterns"): a Prettier re-wrap of
   // this single attribute line must not silently stale the anchor.
   assert.match(
     indexHtml,

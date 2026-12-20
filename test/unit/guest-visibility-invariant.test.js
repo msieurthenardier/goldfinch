@@ -1,7 +1,7 @@
 'use strict';
 
 // Mission 20 Flight 1 (DD1/AC7), widened Flight 3 Leg 2 (DD1): a source-pin
-// (the "Grep-AC convention", CLAUDE.md) over the two-axis guest
+// (the "Grep-AC convention", docs/architecture.md) over the two-axis guest
 // visibility/focus invariant — `applyGuestVisibility(entry)` is the ONE place
 // a guest view is ever shown, and a taken-over active tab (a load failure OR
 // a crash — `guestTakenOver(entry)`) is never focused. This is not a

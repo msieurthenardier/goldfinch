@@ -13,7 +13,7 @@
 //      guest-wiring for the self-close teardown path.
 //   3. main.js's enumerateWindows accessor feeds popup census entries.
 //
-// These are grep-AC pins (CLAUDE.md convention): literal, reproducible source
+// These are grep-AC pins (docs/architecture.md convention): literal, reproducible source
 // facts — not behavior tests (the behavior halves live in automation-tabs /
 // window-census / auth-challenges suites).
 
