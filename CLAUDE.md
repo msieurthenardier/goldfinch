@@ -285,7 +285,7 @@ Both workflows are supply-chain hardened; preserve these invariants (reference: 
 
 - **All `uses:` pinned to full commit SHAs** with a trailing `# vX.Y.Z` comment — never mutable tags, including when accepting a Dependabot PR (resolve the new version's commit SHA).
 - **Least privilege**: top-level `permissions: contents: read`; only `create-release`, `upload` and `publish-release` escalate to `contents: write` per-job (`upload` alone also holds `id-token: write` and `attestations: write`). **`build` never** (it runs project code: `contents: read`, no token or secret, `persist-credentials: false`, `--publish never`; its Linux entry runs `npm audit --audit-level=high` BEFORE `npm ci` with no `continue-on-error` — fix an advisory with a bump, never by lowering the gate). `upload` runs no project code and verifies names and SHA-256. A release holds the five installers and no updater metadata. `test/unit/release-workflow-invariants.test.js` pins this; `artifactName` in `package.json` is pinned to the README links by `test/unit/artifact-names.test.js`.
-- **PR-time checks run in `.github/workflows/ci.yml`** on every pull request and push to `main`: `npm ci → test → typecheck → lint → format:check → npm audit --audit-level=high → package → fuse check`.
+- **PR-time checks run in `.github/workflows/ci.yml`** on every pull request and push to `main`: `npm ci → test → typecheck → lint → format:check → npm audit --audit-level=high → package → fuse check`; its "Build check (linux)" job is a required check on `main`. Accepted prerelease gap: `docs/RELEASING.md`.
 
 ### Cutting a release (`build.yml`, on `v*` tag push)
 
